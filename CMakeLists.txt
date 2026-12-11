@@ -13,3 +13,11 @@ set(CMAKE_CUDA_FLAGS "${CMAKE_CUDA_FLAGS} --use_fast_math -lineinfo")
 include_directories(${PROJECT_SOURCE_DIR}/include)
 
 add_executable(read_bw bench/read_bw.cu)
+
+add_library(attn STATIC src/attn_fp16.cu)
+
+add_executable(test_attn tests/test_attn.cu)
+target_link_libraries(test_attn attn)
+
+add_executable(bench_attn bench/bench_attn.cu)
+target_link_libraries(bench_attn attn)
