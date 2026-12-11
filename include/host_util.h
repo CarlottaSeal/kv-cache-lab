@@ -2,9 +2,50 @@
 
 #include "attn.cuh"
 #include "bench.cuh"
+#include <cuda_fp8.h>
 #include <algorithm>
 #include <random>
 #include <vector>
+
+// K/V pools (zeroed) and scales for `slots` rows; the caller fills in the page table and lens
+inline PagedKV alloc_cache(size_t slots, int kv_heads, int D, KvType type) {
+    PagedKV kv{};
+    const size_t bytes = slots * D * kv_elem_bytes(type);
+    CK(cudaMalloc(&kv.k, bytes));
+    CK(cudaMalloc(&kv.v, bytes));
+    CK(cudaMemset(kv.k, 0, bytes));
+    CK(cudaMemset(kv.v, 0, bytes));
+    CK(cudaMalloc(&kv.k_scale, slots * sizeof(float)));
+    CK(cudaMalloc(&kv.v_scale, slots * sizeof(float)));
+    CK(cudaMemset(kv.k_scale, 0, slots * sizeof(float)));
+    CK(cudaMemset(kv.v_scale, 0, slots * sizeof(float)));
+    kv.kv_heads = kv_heads, kv.head_dim = D, kv.type = type;
+    return kv;
+}
+
+inline void free_cache(PagedKV& kv) {
+    for (void* p : {kv.k, kv.v, (void*)kv.k_scale, (void*)kv.v_scale}) cudaFree(p);
+}
+
+// A pool copied back to the host as floats (value · scale for the quantized types)
+inline std::vector<float> dequantize(const void* pool, const float* scale, size_t slots, int D, KvType type) {
+    std::vector<unsigned char> raw(slots * D * kv_elem_bytes(type));
+    std::vector<float> s(slots), out(slots * D);
+    CK(cudaMemcpy(raw.data(), pool, raw.size(), cudaMemcpyDeviceToHost));
+    CK(cudaMemcpy(s.data(), scale, slots * sizeof(float), cudaMemcpyDeviceToHost));
+    for (size_t i = 0; i < out.size(); i++) {
+        if (type == KvType::FP16) {
+            out[i] = __half2float(reinterpret_cast<const half*>(raw.data())[i]);
+        } else if (type == KvType::INT8) {
+            out[i] = (float)(signed char)raw[i] * s[i / D];
+        } else {
+            __nv_fp8_e4m3 f;
+            f.__x = raw[i];
+            out[i] = (float)f * s[i / D];
+        }
+    }
+    return out;
+}
 
 inline std::vector<half> random_half(size_t n, std::mt19937& rng, float lo = -1.0f, float hi = 1.0f) {
     std::uniform_real_distribution<float> u(lo, hi);
