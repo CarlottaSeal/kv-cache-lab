@@ -1,4 +1,4 @@
-// Paged split-KV decode attention over FP16, INT8 or FP8 K/V, and the append that quantizes.
+// Paged split-KV decode attention over FP16, INT8, FP8 or KIVI4 K/V, and the append that quantizes.
 //
 // split kernel, grid (kv_head, split, batch), 4 warps: the block owns one KV head, the G
 // Q heads, and a run of pages; each warp takes one page (32 positions) at a time.
@@ -8,11 +8,13 @@
 //           through smem and is read 4 rows at a time
 // The 4 warps are merged in smem; the block writes its (m, l, unnormalized O).
 // merge kernel, grid (q_head, batch): rescales and sums the splits in order.
+// tc_kernel and kivi_kernel (below) replace the split kernel's inner loop with mma.sync.
 
 #include "attn.cuh"
 #include "bench.cuh"
 #include <cfloat>
 #include <cuda_fp8.h>
+#include <type_traits>
 
 namespace {
 
@@ -29,6 +31,7 @@ __device__ __forceinline__ float warp_sum(float v) {
 }
 
 // Element formats: SZ bytes each; cvt turns a 32-bit word into its 4 / SZ values
+struct KIVI {};   // tag: KIVI4 has its own kernel
 struct F16 {
     static constexpr int SZ = 2;
     __device__ static void cvt(unsigned w, float* f) {
@@ -499,6 +502,236 @@ tc_kernel(const half* __restrict__ q, const char* __restrict__ kpool, const char
     merge_warps<D, G>(o_s, m_s, l_s, b, nqh, qh0, split, nsplit, o_part, ml_part);
 }
 
+// ---- KIVI4 ---------------------------------------------------------------------------------
+// Same loop as tc_kernel. Nibbles are in natural order; ((w >> 4j) & 0x000F000F) | 0x64006400
+// is the FP16 pair (1024 + x_j, 1024 + x_{j+4}) of a word's 8 values, so dims pair up as (j, j+4):
+//   K  lane (g, t) holds dims t·D/4 .. t·D/4 + D/4 - 1 of token 8i+g; its word w is k step 2w
+//      (pairs j = 0, 1) and 2w+1 (j = 2, 3), and Q's A fragments pair Q's dims the same way.
+//      Dequantized in FP16 with the page's per-channel (s, m). The partial last page is FP16 in
+//      the residual, its rows re-paired with byte_perm.
+//   V  the tokens of tc_kernel, dims g·D/8 ..; raw pairs of two tokens by byte_perm, then that
+//      pair's (s, m). Output slot n of tile i is dim n·D/8 + i as before.
+
+__device__ __forceinline__ unsigned nib(unsigned w, int j) { return ((w >> (4 * j)) & 0x000F000Fu) | 0x64006400u; }
+__device__ __forceinline__ unsigned deq(unsigned x, unsigned s, unsigned m) {
+    return h2u(__hfma2(__hsub2(u2h(x), __half2half2(__ushort_as_half(0x6400))), u2h(s), u2h(m)));
+}
+// FP16 pairs (x0,x1) (x2,x3) (x4,x5) (x6,x7) -> (x0,x4) (x1,x5) (x2,x6) (x3,x7)
+__device__ __forceinline__ void pair4(const unsigned* h, unsigned* x) {
+    x[0] = __byte_perm(h[0], h[2], 0x5410);
+    x[1] = __byte_perm(h[0], h[2], 0x7632);
+    x[2] = __byte_perm(h[1], h[3], 0x5410);
+    x[3] = __byte_perm(h[1], h[3], 0x7632);
+}
+template <int N> __device__ __forceinline__ void ldg_words(const void* src, unsigned* dst) {
+    if constexpr (N == 1) {
+        dst[0] = __ldg(static_cast<const unsigned*>(src));
+    } else if constexpr (N == 2) {
+        const uint2 x = __ldg(static_cast<const uint2*>(src));
+        dst[0] = x.x, dst[1] = x.y;
+    } else {
+#pragma unroll
+        for (int c = 0; c < N / 4; c++) {
+            const uint4 x = __ldg(static_cast<const uint4*>(src) + c);
+            dst[4 * c] = x.x, dst[4 * c + 1] = x.y, dst[4 * c + 2] = x.z, dst[4 * c + 3] = x.w;
+        }
+    }
+}
+
+template <int D, int G>
+__global__ void __launch_bounds__(THREADS)
+kivi_kernel(const half* __restrict__ q, const unsigned char* __restrict__ kpool,
+            const unsigned char* __restrict__ vpool, const half* __restrict__ kparam,
+            const unsigned* __restrict__ vparam, const half* __restrict__ kres, const int* __restrict__ pages,
+            int page_stride, const int* __restrict__ lens, int kv_heads, int pages_per_split, float scale,
+            float* __restrict__ o_part, float* __restrict__ ml_part) {
+    constexpr int KW = D / 32;   // words of a K row per lane (D/4 dims)
+    constexpr int KS = D / 16;   // k steps of S
+    constexpr int VS = D / 8;    // V dims per lane = n tiles of O
+    constexpr int VW = D / 64;   // words of a V row per lane
+    const int kvh = blockIdx.x, split = blockIdx.y, nsplit = gridDim.y, b = blockIdx.z;
+    const int warp = threadIdx.x / 32, lane = threadIdx.x % 32, g = lane / 4, t = lane % 4;
+    const int nqh = kv_heads * G, qh0 = kvh * G;
+    const int len = lens[b], full = len / PAGE;
+    const int p0 = split * pages_per_split;
+    const int pend = min((len + PAGE - 1) / PAGE, p0 + pages_per_split);
+    const int p1 = min(pend, full);   // pages with quantized K
+
+    unsigned kr[4][KW], ksp[KW * 4], kmp[KW * 4];   // K words; (s, m) paired as the values are
+    unsigned vr[8][VW], vp[8];                       // V words; (s, m) of each token
+    auto base = [&](int p) { return ((size_t)pages[b * page_stride + p] * kv_heads + kvh) * PAGE; };
+    auto vtok = [&](int r) { return 16 * (r / 4) + (r % 4 >= 2 ? 8 : 0) + 2 * t + (r & 1); };
+    auto load_k = [&](size_t row0) {
+#pragma unroll
+        for (int i = 0; i < 4; i++) ldg_words<KW>(kpool + (row0 + 8 * i + g) * D / 2 + t * D / 8, kr[i]);
+        const half* sm = kparam + row0 / PAGE * 2 * D + t * D / 4;
+        unsigned h[KW * 4];
+        ldg_words<KW * 4>(sm, h);
+#pragma unroll
+        for (int w = 0; w < KW; w++) pair4(h + 4 * w, ksp + 4 * w);
+        ldg_words<KW * 4>(sm + D, h);
+#pragma unroll
+        for (int w = 0; w < KW; w++) pair4(h + 4 * w, kmp + 4 * w);
+    };
+    auto load_v = [&](size_t row0, int n) {
+#pragma unroll
+        for (int r = 0; r < 8; r++) {
+            const int tok = vtok(r);
+            if (tok < n) {
+                ldg_words<VW>(vpool + (row0 + tok) * D / 2 + g * VS / 2, vr[r]);
+                vp[r] = __ldg(vparam + row0 + tok);
+            } else {
+#pragma unroll
+                for (int w = 0; w < VW; w++) vr[r][w] = 0;
+                vp[r] = 0;
+            }
+        }
+    };
+
+    int p = p0 + warp;
+    if (p < p1) {
+        const size_t row0 = base(p);
+        load_k(row0);
+        load_v(row0, PAGE);
+    }
+
+    // Q·scale as A fragments: k step 2w+h pairs dims (d, d+4) and (d+1, d+5), d = t·D/4 + 8w + 2h
+    unsigned qa[KS][4];
+    const half* qb = q + ((size_t)b * nqh + qh0) * D;
+    auto qpair = [&](int row, int d) -> unsigned {
+        if (row >= G) return 0u;
+        return h2u(__floats2half2_rn(__half2float(qb[row * D + d]) * scale, __half2float(qb[row * D + d + 4]) * scale));
+    };
+#pragma unroll
+    for (int k = 0; k < KS; k++) {
+        const int d = t * D / 4 + 8 * (k / 2) + 2 * (k % 2);
+        qa[k][0] = qpair(g, d), qa[k][1] = qpair(g + 8, d);
+        qa[k][2] = qpair(g, d + 1), qa[k][3] = qpair(g + 8, d + 1);
+    }
+
+    float m[2] = {-FLT_MAX, -FLT_MAX}, l[2] = {0.0f, 0.0f}, o[VS][4];
+#pragma unroll
+    for (int i = 0; i < VS; i++) o[i][0] = o[i][1] = o[i][2] = o[i][3] = 0.0f;
+
+    // Softmax of one page's S (n valid tokens) and O += P·V from vr / vp
+    auto attend = [&](float (&s)[4][4], int n) {
+#pragma unroll
+        for (int i = 0; i < 4; i++)
+#pragma unroll
+            for (int e = 0; e < 2; e++)
+                if (8 * i + 2 * t + e >= n) s[i][e] = s[i][2 + e] = -FLT_MAX;
+#pragma unroll
+        for (int r = 0; r < 2; r++) {
+            float mx = -FLT_MAX;
+#pragma unroll
+            for (int i = 0; i < 4; i++) mx = fmaxf(mx, fmaxf(s[i][2 * r], s[i][2 * r + 1]));
+            mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 1));
+            mx = fmaxf(mx, __shfl_xor_sync(0xffffffffu, mx, 2));
+            const float m_new = fmaxf(m[r], mx), alpha = __expf(m[r] - m_new);
+            m[r] = m_new;
+            l[r] *= alpha;
+#pragma unroll
+            for (int i = 0; i < VS; i++) o[i][2 * r] *= alpha, o[i][2 * r + 1] *= alpha;
+#pragma unroll
+            for (int i = 0; i < 4; i++)
+#pragma unroll
+                for (int e = 0; e < 2; e++) {
+                    s[i][2 * r + e] = __expf(s[i][2 * r + e] - m_new);
+                    l[r] += s[i][2 * r + e];
+                }
+        }
+        unsigned pa[2][4];
+#pragma unroll
+        for (int j = 0; j < 2; j++) {
+            pa[j][0] = h2u(__floats2half2_rn(s[2 * j][0], s[2 * j][1]));
+            pa[j][1] = h2u(__floats2half2_rn(s[2 * j][2], s[2 * j][3]));
+            pa[j][2] = h2u(__floats2half2_rn(s[2 * j + 1][0], s[2 * j + 1][1]));
+            pa[j][3] = h2u(__floats2half2_rn(s[2 * j + 1][2], s[2 * j + 1][3]));
+        }
+#pragma unroll
+        for (int j = 0; j < 2; j++) {
+            const int r0 = 4 * j, r1 = 4 * j + 2;
+            const unsigned s0 = __byte_perm(vp[r0], vp[r0 + 1], 0x5410), m0 = __byte_perm(vp[r0], vp[r0 + 1], 0x7632);
+            const unsigned s1 = __byte_perm(vp[r1], vp[r1 + 1], 0x5410), m1 = __byte_perm(vp[r1], vp[r1 + 1], 0x7632);
+#pragma unroll
+            for (int w = 0; w < VW; w++)
+#pragma unroll
+                for (int jj = 0; jj < 4; jj++) {
+                    const unsigned a0 = nib(vr[r0][w], jj), a1 = nib(vr[r0 + 1][w], jj);
+                    const unsigned c0 = nib(vr[r1][w], jj), c1 = nib(vr[r1 + 1][w], jj);
+                    mma16816(o[8 * w + jj], pa[j], deq(__byte_perm(a0, a1, 0x5410), s0, m0),
+                             deq(__byte_perm(c0, c1, 0x5410), s1, m1));
+                    mma16816(o[8 * w + jj + 4], pa[j], deq(__byte_perm(a0, a1, 0x7632), s0, m0),
+                             deq(__byte_perm(c0, c1, 0x7632), s1, m1));
+                }
+        }
+    };
+
+    for (; p < p1; p += WARPS) {
+        const int pn = p + WARPS;
+        const bool more = pn < p1;
+        const size_t row_n = more ? base(pn) : 0;
+
+        float s[4][4] = {};
+#pragma unroll
+        for (int i = 0; i < 4; i++)
+#pragma unroll
+            for (int w = 0; w < KW; w++) {
+                const unsigned x = kr[i][w];
+                mma16816(s[i], qa[2 * w], deq(nib(x, 0), ksp[4 * w], kmp[4 * w]),
+                         deq(nib(x, 1), ksp[4 * w + 1], kmp[4 * w + 1]));
+                mma16816(s[i], qa[2 * w + 1], deq(nib(x, 2), ksp[4 * w + 2], kmp[4 * w + 2]),
+                         deq(nib(x, 3), ksp[4 * w + 3], kmp[4 * w + 3]));
+            }
+        if (more) load_k(row_n);
+        attend(s, PAGE);
+        if (more) load_v(row_n, PAGE);
+    }
+
+    // The partial last page, by the warp whose turn it would be: K from the FP16 residual
+    if (full >= p0 && full < pend && (full - p0) % WARPS == warp) {
+        const int n = len - full * PAGE;
+        load_v(base(full), n);
+        const half* kb = kres + ((size_t)b * kv_heads + kvh) * PAGE * D + t * D / 4;
+        float s[4][4] = {};
+#pragma unroll
+        for (int i = 0; i < 4; i++) {
+            const int tok = 8 * i + g;
+            unsigned h[KW * 4] = {};
+            if (tok < n) ldg_words<KW * 4>(kb + tok * D, h);
+#pragma unroll
+            for (int w = 0; w < KW; w++) {
+                unsigned x[4];
+                pair4(h + 4 * w, x);
+                mma16816(s[i], qa[2 * w], x[0], x[1]);
+                mma16816(s[i], qa[2 * w + 1], x[2], x[3]);
+            }
+        }
+        attend(s, n);
+    }
+
+#pragma unroll
+    for (int r = 0; r < 2; r++) {
+        l[r] += __shfl_xor_sync(0xffffffffu, l[r], 1);
+        l[r] += __shfl_xor_sync(0xffffffffu, l[r], 2);
+    }
+
+    __shared__ float m_s[WARPS][G], l_s[WARPS][G];
+    __shared__ float o_s[WARPS][G][D];
+#pragma unroll
+    for (int r = 0; r < 2; r++) {
+        const int row = g + 8 * r;
+        if (row >= G) continue;
+        if (t == 0) m_s[warp][row] = m[r], l_s[warp][row] = l[r];
+#pragma unroll
+        for (int i = 0; i < VS; i++)
+#pragma unroll
+            for (int e = 0; e < 2; e++) o_s[warp][row][(2 * t + e) * VS + i] = o[i][2 * r + e];
+    }
+    __syncthreads();
+    merge_warps<D, G>(o_s, m_s, l_s, b, nqh, qh0, split, nsplit, o_part, ml_part);
+}
+
 // One warp per (token, head, K or V). Division is __fdiv_rn so --use_fast_math doesn't
 // make it approximate: the bytes must match the PyTorch reference exactly.
 template <int D>
@@ -534,7 +767,94 @@ __global__ void append_kernel(PagedKV kv, const half* __restrict__ k_new, const 
         const float y = s > 0.0f ? fminf(fmaxf(__fdiv_rn(x[e], s), -qmax), qmax) : 0.0f;
         dst[e] = int8 ? (unsigned char)(signed char)rintf(y) : __nv_cvt_float_to_fp8(y, __NV_SATFINITE, __NV_E4M3);
     }
-    if (lane == 0) (is_v ? kv.v_scale : kv.k_scale)[row] = s;
+    if (lane == 0) static_cast<float*>(is_v ? kv.v_scale : kv.k_scale)[row] = s;
+}
+
+// KIVI4 append, two passes. kivi_quant_k, one warp per (token whose position ends a page, head):
+// gathers the page's 32 K rows (from this call's k_new, or from the residual for positions
+// appended earlier) and quantizes them per channel. kivi_append then quantizes V per token and
+// copies K of tokens whose page is still partial into the residual; it runs second because a
+// sequence's next page reuses the residual slots the first pass read.
+__device__ __forceinline__ float warp_min(float v) {
+    for (int o = 16; o > 0; o >>= 1) v = fminf(v, __shfl_xor_sync(0xffffffffu, v, o));
+    return v;
+}
+// x -> 0..15 with the FP16-rounded (s, m), as scripts/check_quant.py
+__device__ __forceinline__ unsigned quant4(float x, float s, float m) {
+    return s > 0.0f ? (unsigned)fminf(fmaxf(rintf(__fdiv_rn(x - m, s)), 0.0f), 15.0f) : 0u;
+}
+
+template <int D>
+__global__ void kivi_quant_k(PagedKV kv, const half* __restrict__ k_new, const int* __restrict__ seq,
+                             const int* __restrict__ pos, int n) {
+    constexpr int VEC = D / 32;
+    const int item = blockIdx.x * WARPS + threadIdx.x / 32, lane = threadIdx.x % 32;
+    if (item >= n * kv.kv_heads) return;
+    const int i = item / kv.kv_heads, h = item % kv.kv_heads, ps = pos[i], sq = seq[i];
+    if (ps % PAGE != PAGE - 1) return;
+
+    float x[PAGE][VEC];
+#pragma unroll
+    for (int r = 0; r < PAGE; r++) {
+        const int j = i - (PAGE - 1) + r;
+        const half* src = j >= 0 && seq[j] == sq && pos[j] == ps - (PAGE - 1) + r
+                              ? k_new + ((size_t)j * kv.kv_heads + h) * D
+                              : kv.k_res + (((size_t)sq * kv.kv_heads + h) * PAGE + r) * D;
+#pragma unroll
+        for (int e = 0; e < VEC; e++) x[r][e] = __half2float(src[lane * VEC + e]);
+    }
+    const size_t row0 = ((size_t)kv.pages[sq * kv.page_stride + ps / PAGE] * kv.kv_heads + h) * PAGE;
+    half* sm = static_cast<half*>(kv.k_scale) + row0 / PAGE * 2 * D + lane * VEC;
+    unsigned q[PAGE][VEC];
+#pragma unroll
+    for (int e = 0; e < VEC; e++) {
+        float lo = x[0][e], hi = x[0][e];
+#pragma unroll
+        for (int r = 1; r < PAGE; r++) lo = fminf(lo, x[r][e]), hi = fmaxf(hi, x[r][e]);
+        const half sh = __float2half_rn(__fdiv_rn(hi - lo, 15.0f)), mh = __float2half_rn(lo);
+        sm[e] = sh, sm[D + e] = mh;
+#pragma unroll
+        for (int r = 0; r < PAGE; r++) q[r][e] = quant4(x[r][e], __half2float(sh), __half2float(mh));
+    }
+    unsigned char* dst = static_cast<unsigned char*>(kv.k) + row0 * D / 2 + lane * VEC / 2;
+#pragma unroll
+    for (int r = 0; r < PAGE; r++)
+#pragma unroll
+        for (int e = 0; e < VEC; e += 2) dst[r * D / 2 + e / 2] = (unsigned char)(q[r][e] | q[r][e + 1] << 4);
+}
+
+template <int D>
+__global__ void kivi_append(PagedKV kv, const half* __restrict__ k_new, const half* __restrict__ v_new,
+                            const int* __restrict__ seq, const int* __restrict__ pos, int n) {
+    constexpr int VEC = D / 32;
+    const int item = blockIdx.x * WARPS + threadIdx.x / 32, lane = threadIdx.x % 32;
+    if (item >= n * kv.kv_heads * 2) return;
+    const int i = item / (kv.kv_heads * 2), h = item / 2 % kv.kv_heads, is_v = item % 2;
+    const int ps = pos[i], sq = seq[i];
+    const half* src = (is_v ? v_new : k_new) + ((size_t)i * kv.kv_heads + h) * D + lane * VEC;
+    if (!is_v) {
+        const int ahead = PAGE - 1 - ps % PAGE, j = i + ahead;
+        if (j < n && seq[j] == sq && pos[j] == ps + ahead) return;   // page done by kivi_quant_k
+        half* dst = kv.k_res + (((size_t)sq * kv.kv_heads + h) * PAGE + ps % PAGE) * D + lane * VEC;
+#pragma unroll
+        for (int e = 0; e < VEC; e++) dst[e] = src[e];
+        return;
+    }
+    float x[VEC], lo = FLT_MAX, hi = -FLT_MAX;
+#pragma unroll
+    for (int e = 0; e < VEC; e++) {
+        x[e] = __half2float(src[e]);
+        lo = fminf(lo, x[e]), hi = fmaxf(hi, x[e]);
+    }
+    lo = warp_min(lo), hi = warp_max(hi);
+    const half sh = __float2half_rn(__fdiv_rn(hi - lo, 15.0f)), mh = __float2half_rn(lo);
+    const size_t row = ((size_t)kv.pages[sq * kv.page_stride + ps / PAGE] * kv.kv_heads + h) * PAGE + ps % PAGE;
+    unsigned char* dst = static_cast<unsigned char*>(kv.v) + row * D / 2 + lane * VEC / 2;
+#pragma unroll
+    for (int e = 0; e < VEC; e += 2)
+        dst[e / 2] = (unsigned char)(quant4(x[e], __half2float(sh), __half2float(mh)) |
+                                     quant4(x[e + 1], __half2float(sh), __half2float(mh)) << 4);
+    if (lane == 0) static_cast<half2*>(kv.v_scale)[row] = __halves2half2(sh, mh);
 }
 
 // Splits so the grid has ~8 blocks per SM; each warp of a block gets at least one page
@@ -554,10 +874,18 @@ size_t g_part_rows = 0;
 template <int D, int G, class E>
 void launch(half* out, const half* q, const PagedKV& kv, int batch, int nsplit, int pps, float scale, bool tc) {
     const dim3 grid(kv.kv_heads, nsplit, batch), mgrid(kv.kv_heads * G, batch);
-    auto kernel = tc ? tc_kernel<D, G, E> : split_kernel<D, G, E>;
-    kernel<<<grid, THREADS>>>(q, static_cast<const char*>(kv.k), static_cast<const char*>(kv.v), kv.k_scale,
-                              kv.v_scale, kv.pages, kv.page_stride, kv.lens, kv.kv_heads, pps, scale, g_o_part,
-                              g_ml_part);
+    if constexpr (std::is_same_v<E, KIVI>) {
+        kivi_kernel<D, G><<<grid, THREADS>>>(q, static_cast<const unsigned char*>(kv.k),
+                                             static_cast<const unsigned char*>(kv.v),
+                                             static_cast<const half*>(kv.k_scale),
+                                             static_cast<const unsigned*>(kv.v_scale), kv.k_res, kv.pages,
+                                             kv.page_stride, kv.lens, kv.kv_heads, pps, scale, g_o_part, g_ml_part);
+    } else {
+        auto kernel = tc ? tc_kernel<D, G, E> : split_kernel<D, G, E>;
+        kernel<<<grid, THREADS>>>(q, static_cast<const char*>(kv.k), static_cast<const char*>(kv.v),
+                                  static_cast<const float*>(kv.k_scale), static_cast<const float*>(kv.v_scale),
+                                  kv.pages, kv.page_stride, kv.lens, kv.kv_heads, pps, scale, g_o_part, g_ml_part);
+    }
     merge_kernel<D><<<mgrid, D>>>(out, g_o_part, g_ml_part, nsplit);
 }
 
@@ -567,6 +895,7 @@ void launch(half* out, const half* q, const PagedKV& kv, int batch, int nsplit, 
     case KvType::FP16: launch<D, G, F16>(out, q, kv, batch, nsplit, pps, scale, tc); break;
     case KvType::INT8: launch<D, G, I8>(out, q, kv, batch, nsplit, pps, scale, tc); break;
     case KvType::FP8: launch<D, G, F8>(out, q, kv, batch, nsplit, pps, scale, tc); break;
+    case KvType::KIVI4: launch<D, G, KIVI>(out, q, kv, batch, nsplit, pps, scale, tc); break;
     }
 }
 
@@ -614,6 +943,17 @@ void decode_attn(half* out, const half* q, const PagedKV& kv, int batch, int max
 void append_kv(const PagedKV& kv, const half* k_new, const half* v_new, const int* seq, const int* pos, int n) {
     check_dim(kv.head_dim);
     const int blocks = (n * kv.kv_heads * 2 + WARPS - 1) / WARPS;
+    if (kv.type == KvType::KIVI4) {
+        const int qblocks = (n * kv.kv_heads + WARPS - 1) / WARPS;
+        if (kv.head_dim == 64) {
+            kivi_quant_k<64><<<qblocks, THREADS>>>(kv, k_new, seq, pos, n);
+            kivi_append<64><<<blocks, THREADS>>>(kv, k_new, v_new, seq, pos, n);
+        } else {
+            kivi_quant_k<128><<<qblocks, THREADS>>>(kv, k_new, seq, pos, n);
+            kivi_append<128><<<blocks, THREADS>>>(kv, k_new, v_new, seq, pos, n);
+        }
+        return;
+    }
     if (kv.head_dim == 64) append_kernel<64><<<blocks, THREADS>>>(kv, k_new, v_new, seq, pos, n);
     else append_kernel<128><<<blocks, THREADS>>>(kv, k_new, v_new, seq, pos, n);
 }

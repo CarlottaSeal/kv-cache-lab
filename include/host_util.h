@@ -5,38 +5,73 @@
 #include <cuda_fp8.h>
 #include <algorithm>
 #include <random>
+#include <utility>
 #include <vector>
 
-// K/V pools (zeroed) and scales for `slots` rows; the caller fills in the page table and lens
-inline PagedKV alloc_cache(size_t slots, int kv_heads, int D, KvType type) {
+// K/V pools (zeroed) and scales for `slots` rows; the caller fills in the page table and lens.
+// batch sizes KIVI4's FP16 residual.
+inline PagedKV alloc_cache(size_t slots, int kv_heads, int D, KvType type, int batch = 0) {
     PagedKV kv{};
-    const size_t bytes = slots * D * kv_elem_bytes(type);
-    CK(cudaMalloc(&kv.k, bytes));
-    CK(cudaMalloc(&kv.v, bytes));
-    CK(cudaMemset(kv.k, 0, bytes));
-    CK(cudaMemset(kv.v, 0, bytes));
-    CK(cudaMalloc(&kv.k_scale, slots * sizeof(float)));
-    CK(cudaMalloc(&kv.v_scale, slots * sizeof(float)));
-    CK(cudaMemset(kv.k_scale, 0, slots * sizeof(float)));
-    CK(cudaMemset(kv.v_scale, 0, slots * sizeof(float)));
+    const bool kivi = type == KvType::KIVI4;
+    const size_t bytes = slots * D / 2 * kv_pair_bytes(type);
+    const size_t ks = kivi ? slots / PAGE * 2 * D * sizeof(half) : slots * sizeof(float);
+    const size_t res = kivi ? (size_t)batch * kv_heads * PAGE * D * sizeof(half) : 0;
+    for (auto [p, n] : std::initializer_list<std::pair<void**, size_t>>{{&kv.k, bytes}, {&kv.v, bytes}, {&kv.k_scale, ks}, {&kv.v_scale, slots * 4},
+                        {(void**)&kv.k_res, res}}) {
+        if (!n) continue;
+        CK(cudaMalloc(p, n));
+        CK(cudaMemset(*p, 0, n));
+    }
     kv.kv_heads = kv_heads, kv.head_dim = D, kv.type = type;
     return kv;
 }
 
 inline void free_cache(PagedKV& kv) {
-    for (void* p : {kv.k, kv.v, (void*)kv.k_scale, (void*)kv.v_scale}) cudaFree(p);
+    for (void* p : {kv.k, kv.v, kv.k_scale, kv.v_scale, (void*)kv.k_res}) cudaFree(p);
 }
 
-// A pool copied back to the host as floats (value · scale for the quantized types)
-inline std::vector<float> dequantize(const void* pool, const float* scale, size_t slots, int D, KvType type) {
-    std::vector<unsigned char> raw(slots * D * kv_elem_bytes(type));
-    std::vector<float> s(slots), out(slots * D);
-    CK(cudaMemcpy(raw.data(), pool, raw.size(), cudaMemcpyDeviceToHost));
-    CK(cudaMemcpy(s.data(), scale, slots * sizeof(float), cudaMemcpyDeviceToHost));
+template <class T>
+std::vector<T> to_host(const void* d, size_t n) {
+    std::vector<T> h(n);
+    CK(cudaMemcpy(h.data(), d, n * sizeof(T), cudaMemcpyDeviceToHost));
+    return h;
+}
+
+// A pool copied back to the host as floats (value · scale for INT8 / FP8). For KIVI4, K rows of
+// a sequence's partial last page come from k_res, so this needs the page table and lens.
+inline std::vector<float> dequantize(const PagedKV& kv, bool is_v, size_t slots, const std::vector<int>& pages = {},
+                                     const std::vector<int>& lens = {}) {
+    const int D = kv.head_dim, H = kv.kv_heads;
+    const auto raw = to_host<unsigned char>(is_v ? kv.v : kv.k, slots * D / 2 * kv_pair_bytes(kv.type));
+    std::vector<float> out(slots * D);
+    if (kv.type == KvType::KIVI4) {
+        auto nib = [&](size_t i) { return (float)((raw[i / 2] >> (4 * (i % 2))) & 15); };
+        if (is_v) {
+            const auto sm = to_host<half>(kv.v_scale, slots * 2);
+            for (size_t i = 0; i < out.size(); i++)
+                out[i] = nib(i) * __half2float(sm[i / D * 2]) + __half2float(sm[i / D * 2 + 1]);
+            return out;
+        }
+        const auto sm = to_host<half>(kv.k_scale, slots / PAGE * 2 * D);
+        for (size_t i = 0; i < out.size(); i++) {
+            const size_t ph = i / (PAGE * D), d = i % D;
+            out[i] = nib(i) * __half2float(sm[ph * 2 * D + d]) + __half2float(sm[ph * 2 * D + D + d]);
+        }
+        const auto res = to_host<half>(kv.k_res, lens.size() * H * PAGE * D);
+        for (size_t b = 0; b < lens.size(); b++) {
+            if (lens[b] % PAGE == 0) continue;
+            const int pg = pages[b * kv.page_stride + lens[b] / PAGE];
+            for (int h = 0; h < H; h++)
+                for (int i = 0; i < PAGE * D; i++)
+                    out[((size_t)pg * H + h) * PAGE * D + i] = __half2float(res[(b * H + h) * PAGE * D + i]);
+        }
+        return out;
+    }
+    const auto s = to_host<float>(is_v ? kv.v_scale : kv.k_scale, slots);
     for (size_t i = 0; i < out.size(); i++) {
-        if (type == KvType::FP16) {
+        if (kv.type == KvType::FP16) {
             out[i] = __half2float(reinterpret_cast<const half*>(raw.data())[i]);
-        } else if (type == KvType::INT8) {
+        } else if (kv.type == KvType::INT8) {
             out[i] = (float)(signed char)raw[i] * s[i / D];
         } else {
             __nv_fp8_e4m3 f;

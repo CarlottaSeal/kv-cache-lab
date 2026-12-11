@@ -3,7 +3,8 @@
 Every scheme maps a [batch, kv_heads, tokens, head_dim] tensor to its dequantized values.
 The per-token schemes quantize each token independently, so applying them to the whole
 prefill gives exactly what a decode step sees (the token is quantized when appended).
-kivi4 groups K per channel over 32-token blocks; the trailing partial block stays FP16.
+kivi4 groups K per channel over 32-token blocks; the trailing partial block stays FP16. That is
+exactly the KIVI4 kernel's format (V per token over the head, FP16 scale and min).
 Real KIVI also keeps the most recent tokens in FP16 for every query, which a single
 prefill pass cannot model, so kivi4 here is somewhat pessimistic.
 """
@@ -27,11 +28,11 @@ def _sym(x, qmax, fp8=False):
 
 
 def _asym(x, bits, dim):
-    """Asymmetric min/max along dim."""
+    """Asymmetric min/max along dim, scale and min stored as FP16 as in the KIVI4 kernel."""
     lo, hi = x.amin(dim, keepdim=True), x.amax(dim, keepdim=True)
-    s = (hi - lo) / (2**bits - 1)
-    q = torch.where(s > 0, ((x - lo) / s).round(), torch.zeros_like(x))
-    return q * s + lo
+    s, m = ((hi - lo) / (2**bits - 1)).half().float(), lo.half().float()
+    q = torch.where(s > 0, ((x - m) / s).round().clamp(0, 2**bits - 1), torch.zeros_like(x))
+    return q * s + m
 
 
 def _per_channel_groups(x, bits, group=32):

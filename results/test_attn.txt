@@ -2,132 +2,168 @@
   simt fp16 D= 64 G=4  B=1  lens=[31] splits=1   err 1.20e-04  vs fp16 input 1.20e-04 (peak 0.454)  ok
   simt fp16 D= 64 G=4  B=1  lens=[32] splits=1   err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.437)  ok
   simt fp16 D= 64 G=4  B=1  lens=[33] splits=1   err 1.19e-04  vs fp16 input 1.19e-04 (peak 0.459)  ok
-  simt fp16 D= 64 G=4  B=1  lens=[1000] splits=8   err 2.97e-05  vs fp16 input 2.97e-05 (peak 0.069)  ok
-  simt fp16 D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.27e-04  vs fp16 input 2.27e-04 (peak 1.000)  ok
-  simt fp16 D= 64 G=4  B=1  lens=[8191] splits=64  err 7.55e-06  vs fp16 input 7.55e-06 (peak 0.026)  ok
-  simt fp16 D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.09e-05  vs fp16 input 6.09e-05 (peak 0.176)  ok
-  simt fp16 D= 64 G=8  B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.427)  ok
-  simt fp16 D= 64 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.445)  ok
-  simt fp16 D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.30e-04  vs fp16 input 2.30e-04 (peak 0.997)  ok
-  simt fp16 D=128 G=4  B=1  lens=[1] splits=1   err 0.00e+00  vs fp16 input 0.00e+00 (peak 1.000)  ok
-  simt fp16 D=128 G=4  B=1  lens=[31] splits=1   err 1.20e-04  vs fp16 input 1.20e-04 (peak 0.484)  ok
-  simt fp16 D=128 G=4  B=1  lens=[32] splits=1   err 1.21e-04  vs fp16 input 1.21e-04 (peak 0.409)  ok
-  simt fp16 D=128 G=4  B=1  lens=[33] splits=1   err 1.21e-04  vs fp16 input 1.21e-04 (peak 0.411)  ok
-  simt fp16 D=128 G=4  B=1  lens=[1000] splits=8   err 2.94e-05  vs fp16 input 2.94e-05 (peak 0.083)  ok
-  simt fp16 D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 1.88e-04  vs fp16 input 1.88e-04 (peak 0.998)  ok
-  simt fp16 D=128 G=4  B=1  lens=[8191] splits=64  err 7.60e-06  vs fp16 input 7.60e-06 (peak 0.040)  ok
-  simt fp16 D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.08e-05  vs fp16 input 6.08e-05 (peak 0.181)  ok
-  simt fp16 D=128 G=8  B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.424)  ok
-  simt fp16 D=128 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.495)  ok
-  simt fp16 D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.28e-04  vs fp16 input 2.28e-04 (peak 1.000)  ok
-  simt int8 D= 64 G=4  B=1  lens=[1] splits=1   err 2.42e-04  vs fp16 input 3.91e-03 (peak 0.999)  ok
-  simt int8 D= 64 G=4  B=1  lens=[31] splits=1   err 1.21e-04  vs fp16 input 2.19e-03 (peak 0.435)  ok
-  simt int8 D= 64 G=4  B=1  lens=[32] splits=1   err 1.21e-04  vs fp16 input 2.09e-03 (peak 0.391)  ok
-  simt int8 D= 64 G=4  B=1  lens=[33] splits=1   err 1.20e-04  vs fp16 input 2.16e-03 (peak 0.478)  ok
-  simt int8 D= 64 G=4  B=1  lens=[1000] splits=8   err 2.85e-05  vs fp16 input 3.44e-04 (peak 0.078)  ok
-  simt int8 D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.42e-04  vs fp16 input 3.91e-03 (peak 1.000)  ok
-  simt int8 D= 64 G=4  B=1  lens=[8191] splits=64  err 7.48e-06  vs fp16 input 1.30e-04 (peak 0.027)  ok
-  simt int8 D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.03e-05  vs fp16 input 8.09e-04 (peak 0.176)  ok
-  simt int8 D= 64 G=8  B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 2.00e-03 (peak 0.422)  ok
-  simt int8 D= 64 G=16 B=2  lens=[2049,33] splits=17  err 1.21e-04  vs fp16 input 2.24e-03 (peak 0.446)  ok
-  simt int8 D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.42e-04  vs fp16 input 3.91e-03 (peak 0.999)  ok
-  simt int8 D=128 G=4  B=1  lens=[1] splits=1   err 2.42e-04  vs fp16 input 3.91e-03 (peak 1.000)  ok
-  simt int8 D=128 G=4  B=1  lens=[31] splits=1   err 1.22e-04  vs fp16 input 2.17e-03 (peak 0.412)  ok
-  simt int8 D=128 G=4  B=1  lens=[32] splits=1   err 1.21e-04  vs fp16 input 1.83e-03 (peak 0.464)  ok
-  simt int8 D=128 G=4  B=1  lens=[33] splits=1   err 1.22e-04  vs fp16 input 2.21e-03 (peak 0.510)  ok
-  simt int8 D=128 G=4  B=1  lens=[1000] splits=8   err 2.88e-05  vs fp16 input 4.07e-04 (peak 0.099)  ok
+  simt fp16 D= 64 G=4  B=1  lens=[64] splits=1   err 1.13e-04  vs fp16 input 1.13e-04 (peak 0.313)  ok
+  simt fp16 D= 64 G=4  B=1  lens=[1000] splits=8   err 3.05e-05  vs fp16 input 3.05e-05 (peak 0.077)  ok
+  simt fp16 D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.999)  ok
+  simt fp16 D= 64 G=4  B=1  lens=[8191] splits=64  err 1.23e-05  vs fp16 input 1.23e-05 (peak 0.032)  ok
+  simt fp16 D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.08e-05  vs fp16 input 6.08e-05 (peak 0.184)  ok
+  simt fp16 D= 64 G=8  B=2  lens=[2049,33] splits=17  err 1.21e-04  vs fp16 input 1.21e-04 (peak 0.445)  ok
+  simt fp16 D= 64 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.426)  ok
+  simt fp16 D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.26e-04  vs fp16 input 2.26e-04 (peak 0.999)  ok
+  simt fp16 D=128 G=4  B=1  lens=[1] splits=1   err 0.00e+00  vs fp16 input 0.00e+00 (peak 0.999)  ok
+  simt fp16 D=128 G=4  B=1  lens=[31] splits=1   err 1.19e-04  vs fp16 input 1.19e-04 (peak 0.421)  ok
+  simt fp16 D=128 G=4  B=1  lens=[32] splits=1   err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.449)  ok
+  simt fp16 D=128 G=4  B=1  lens=[33] splits=1   err 1.21e-04  vs fp16 input 1.21e-04 (peak 0.396)  ok
+  simt fp16 D=128 G=4  B=1  lens=[64] splits=1   err 1.21e-04  vs fp16 input 1.21e-04 (peak 0.360)  ok
+  simt fp16 D=128 G=4  B=1  lens=[1000] splits=8   err 2.94e-05  vs fp16 input 2.94e-05 (peak 0.085)  ok
+  simt fp16 D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 1.82e-04  vs fp16 input 1.82e-04 (peak 0.997)  ok
+  simt fp16 D=128 G=4  B=1  lens=[8191] splits=64  err 7.55e-06  vs fp16 input 7.55e-06 (peak 0.032)  ok
+  simt fp16 D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.09e-05  vs fp16 input 6.09e-05 (peak 0.172)  ok
+  simt fp16 D=128 G=8  B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.455)  ok
+  simt fp16 D=128 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.22e-04 (peak 0.463)  ok
+  simt fp16 D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.35e-04  vs fp16 input 2.35e-04 (peak 0.999)  ok
+  simt int8 D= 64 G=4  B=1  lens=[1] splits=1   err 2.42e-04  vs fp16 input 3.91e-03 (peak 0.997)  ok
+  simt int8 D= 64 G=4  B=1  lens=[31] splits=1   err 1.22e-04  vs fp16 input 2.11e-03 (peak 0.422)  ok
+  simt int8 D= 64 G=4  B=1  lens=[32] splits=1   err 1.20e-04  vs fp16 input 1.97e-03 (peak 0.427)  ok
+  simt int8 D= 64 G=4  B=1  lens=[33] splits=1   err 1.22e-04  vs fp16 input 1.78e-03 (peak 0.387)  ok
+  simt int8 D= 64 G=4  B=1  lens=[64] splits=1   err 1.04e-04  vs fp16 input 1.38e-03 (peak 0.309)  ok
+  simt int8 D= 64 G=4  B=1  lens=[1000] splits=8   err 2.72e-05  vs fp16 input 3.56e-04 (peak 0.094)  ok
+  simt int8 D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.42e-04  vs fp16 input 3.91e-03 (peak 0.998)  ok
+  simt int8 D= 64 G=4  B=1  lens=[8191] splits=64  err 7.62e-06  vs fp16 input 1.40e-04 (peak 0.032)  ok
+  simt int8 D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.10e-05  vs fp16 input 7.88e-04 (peak 0.176)  ok
+  simt int8 D= 64 G=8  B=2  lens=[2049,33] splits=17  err 1.21e-04  vs fp16 input 1.87e-03 (peak 0.449)  ok
+  simt int8 D= 64 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 2.14e-03 (peak 0.491)  ok
+  simt int8 D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.42e-04  vs fp16 input 3.91e-03 (peak 0.995)  ok
+  simt int8 D=128 G=4  B=1  lens=[1] splits=1   err 2.42e-04  vs fp16 input 3.91e-03 (peak 0.996)  ok
+  simt int8 D=128 G=4  B=1  lens=[31] splits=1   err 1.77e-04  vs fp16 input 2.51e-03 (peak 0.537)  ok
+  simt int8 D=128 G=4  B=1  lens=[32] splits=1   err 1.22e-04  vs fp16 input 2.27e-03 (peak 0.438)  ok
+  simt int8 D=128 G=4  B=1  lens=[33] splits=1   err 1.22e-04  vs fp16 input 1.91e-03 (peak 0.467)  ok
+  simt int8 D=128 G=4  B=1  lens=[64] splits=1   err 1.18e-04  vs fp16 input 1.57e-03 (peak 0.336)  ok
+  simt int8 D=128 G=4  B=1  lens=[1000] splits=8   err 2.66e-05  vs fp16 input 3.69e-04 (peak 0.087)  ok
   simt int8 D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.42e-04  vs fp16 input 3.91e-03 (peak 1.000)  ok
-  simt int8 D=128 G=4  B=1  lens=[8191] splits=64  err 7.59e-06  vs fp16 input 1.53e-04 (peak 0.028)  ok
-  simt int8 D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.07e-05  vs fp16 input 8.99e-04 (peak 0.161)  ok
-  simt int8 D=128 G=8  B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 2.21e-03 (peak 0.484)  ok
-  simt int8 D=128 G=16 B=2  lens=[2049,33] splits=17  err 1.21e-04  vs fp16 input 2.18e-03 (peak 0.465)  ok
-  simt int8 D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.42e-04  vs fp16 input 3.91e-03 (peak 1.000)  ok
-  simt fp8  D= 64 G=4  B=1  lens=[1] splits=1   err 2.44e-04  vs fp16 input 3.56e-02 (peak 0.996)  ok
-  simt fp8  D= 64 G=4  B=1  lens=[31] splits=1   err 1.20e-04  vs fp16 input 1.26e-02 (peak 0.459)  ok
-  simt fp8  D= 64 G=4  B=1  lens=[32] splits=1   err 1.22e-04  vs fp16 input 1.29e-02 (peak 0.406)  ok
-  simt fp8  D= 64 G=4  B=1  lens=[33] splits=1   err 1.22e-04  vs fp16 input 1.59e-02 (peak 0.396)  ok
-  simt fp8  D= 64 G=4  B=1  lens=[1000] splits=8   err 2.78e-05  vs fp16 input 2.43e-03 (peak 0.090)  ok
-  simt fp8  D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.44e-04  vs fp16 input 3.56e-02 (peak 1.000)  ok
-  simt fp8  D= 64 G=4  B=1  lens=[8191] splits=64  err 7.56e-06  vs fp16 input 7.79e-04 (peak 0.030)  ok
-  simt fp8  D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.05e-05  vs fp16 input 5.06e-03 (peak 0.163)  ok
-  simt fp8  D= 64 G=8  B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.43e-02 (peak 0.408)  ok
-  simt fp8  D= 64 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.55e-02 (peak 0.483)  ok
-  simt fp8  D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.28e-04  vs fp16 input 3.52e-02 (peak 0.999)  ok
-  simt fp8  D=128 G=4  B=1  lens=[1] splits=1   err 2.44e-04  vs fp16 input 3.56e-02 (peak 1.000)  ok
-  simt fp8  D=128 G=4  B=1  lens=[31] splits=1   err 2.43e-04  vs fp16 input 1.28e-02 (peak 0.527)  ok
-  simt fp8  D=128 G=4  B=1  lens=[32] splits=1   err 1.22e-04  vs fp16 input 1.36e-02 (peak 0.437)  ok
-  simt fp8  D=128 G=4  B=1  lens=[33] splits=1   err 1.22e-04  vs fp16 input 1.41e-02 (peak 0.437)  ok
-  simt fp8  D=128 G=4  B=1  lens=[1000] splits=8   err 3.05e-05  vs fp16 input 2.65e-03 (peak 0.072)  ok
-  simt fp8  D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.27e-04  vs fp16 input 3.56e-02 (peak 1.000)  ok
-  simt fp8  D=128 G=4  B=1  lens=[8191] splits=64  err 7.58e-06  vs fp16 input 9.25e-04 (peak 0.029)  ok
-  simt fp8  D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.04e-05  vs fp16 input 6.42e-03 (peak 0.177)  ok
-  simt fp8  D=128 G=8  B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.75e-02 (peak 0.493)  ok
-  simt fp8  D=128 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.52e-02 (peak 0.468)  ok
-  simt fp8  D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.44e-04  vs fp16 input 3.56e-02 (peak 0.999)  ok
-  tc   fp16 D= 64 G=4  B=1  lens=[1] splits=1   err 0.00e+00  vs fp16 input 0.00e+00 (peak 0.997)  ok
-  tc   fp16 D= 64 G=4  B=1  lens=[31] splits=1   err 1.36e-04  vs fp16 input 1.36e-04 (peak 0.401)  ok
-  tc   fp16 D= 64 G=4  B=1  lens=[32] splits=1   err 1.59e-04  vs fp16 input 1.59e-04 (peak 0.426)  ok
-  tc   fp16 D= 64 G=4  B=1  lens=[33] splits=1   err 1.57e-04  vs fp16 input 1.57e-04 (peak 0.462)  ok
-  tc   fp16 D= 64 G=4  B=1  lens=[1000] splits=8   err 2.23e-05  vs fp16 input 2.23e-05 (peak 0.080)  ok
-  tc   fp16 D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 1.94e-04  vs fp16 input 1.94e-04 (peak 0.987)  ok
-  tc   fp16 D= 64 G=4  B=1  lens=[8191] splits=64  err 9.50e-06  vs fp16 input 9.50e-06 (peak 0.026)  ok
-  tc   fp16 D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 7.14e-05  vs fp16 input 7.14e-05 (peak 0.177)  ok
-  tc   fp16 D= 64 G=8  B=2  lens=[2049,33] splits=17  err 1.49e-04  vs fp16 input 1.49e-04 (peak 0.455)  ok
-  tc   fp16 D= 64 G=16 B=2  lens=[2049,33] splits=17  err 1.91e-04  vs fp16 input 1.91e-04 (peak 0.445)  ok
-  tc   fp16 D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.72e-04  vs fp16 input 2.72e-04 (peak 0.999)  ok
-  tc   fp16 D=128 G=4  B=1  lens=[1] splits=1   err 0.00e+00  vs fp16 input 0.00e+00 (peak 0.999)  ok
-  tc   fp16 D=128 G=4  B=1  lens=[31] splits=1   err 1.78e-04  vs fp16 input 1.78e-04 (peak 0.452)  ok
-  tc   fp16 D=128 G=4  B=1  lens=[32] splits=1   err 1.67e-04  vs fp16 input 1.67e-04 (peak 0.453)  ok
-  tc   fp16 D=128 G=4  B=1  lens=[33] splits=1   err 1.73e-04  vs fp16 input 1.73e-04 (peak 0.472)  ok
-  tc   fp16 D=128 G=4  B=1  lens=[1000] splits=8   err 2.79e-05  vs fp16 input 2.79e-05 (peak 0.098)  ok
-  tc   fp16 D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.04e-04  vs fp16 input 2.04e-04 (peak 0.999)  ok
-  tc   fp16 D=128 G=4  B=1  lens=[8191] splits=64  err 1.22e-05  vs fp16 input 1.22e-05 (peak 0.032)  ok
-  tc   fp16 D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 8.09e-05  vs fp16 input 8.09e-05 (peak 0.206)  ok
-  tc   fp16 D=128 G=8  B=2  lens=[2049,33] splits=17  err 2.12e-04  vs fp16 input 2.12e-04 (peak 0.427)  ok
-  tc   fp16 D=128 G=16 B=2  lens=[2049,33] splits=17  err 1.86e-04  vs fp16 input 1.86e-04 (peak 0.458)  ok
-  tc   fp16 D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.69e-04  vs fp16 input 2.69e-04 (peak 1.000)  ok
-  tc   int8 D= 64 G=4  B=1  lens=[1] splits=1   err 3.92e-04  vs fp16 input 3.91e-03 (peak 1.000)  ok
-  tc   int8 D= 64 G=4  B=1  lens=[31] splits=1   err 2.60e-04  vs fp16 input 2.13e-03 (peak 0.439)  ok
-  tc   int8 D= 64 G=4  B=1  lens=[32] splits=1   err 2.24e-04  vs fp16 input 2.25e-03 (peak 0.409)  ok
-  tc   int8 D= 64 G=4  B=1  lens=[33] splits=1   err 2.20e-04  vs fp16 input 2.00e-03 (peak 0.385)  ok
-  tc   int8 D= 64 G=4  B=1  lens=[1000] splits=8   err 4.05e-05  vs fp16 input 4.40e-04 (peak 0.072)  ok
-  tc   int8 D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 6.42e-04  vs fp16 input 4.39e-03 (peak 0.995)  ok
-  tc   int8 D= 64 G=4  B=1  lens=[8191] splits=64  err 1.20e-05  vs fp16 input 1.47e-04 (peak 0.027)  ok
-  tc   int8 D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 8.79e-05  vs fp16 input 7.61e-04 (peak 0.195)  ok
-  tc   int8 D= 64 G=8  B=2  lens=[2049,33] splits=17  err 2.03e-04  vs fp16 input 2.13e-03 (peak 0.445)  ok
-  tc   int8 D= 64 G=16 B=2  lens=[2049,33] splits=17  err 2.79e-04  vs fp16 input 2.02e-03 (peak 0.552)  ok
-  tc   int8 D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 6.77e-04  vs fp16 input 3.91e-03 (peak 0.996)  ok
-  tc   int8 D=128 G=4  B=1  lens=[1] splits=1   err 6.77e-04  vs fp16 input 4.39e-03 (peak 1.000)  ok
-  tc   int8 D=128 G=4  B=1  lens=[31] splits=1   err 2.55e-04  vs fp16 input 2.70e-03 (peak 0.432)  ok
-  tc   int8 D=128 G=4  B=1  lens=[32] splits=1   err 2.40e-04  vs fp16 input 2.50e-03 (peak 0.485)  ok
-  tc   int8 D=128 G=4  B=1  lens=[33] splits=1   err 2.75e-04  vs fp16 input 2.05e-03 (peak 0.385)  ok
-  tc   int8 D=128 G=4  B=1  lens=[1000] splits=8   err 4.39e-05  vs fp16 input 3.97e-04 (peak 0.091)  ok
-  tc   int8 D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 6.61e-04  vs fp16 input 4.39e-03 (peak 1.000)  ok
-  tc   int8 D=128 G=4  B=1  lens=[8191] splits=64  err 1.44e-05  vs fp16 input 1.34e-04 (peak 0.029)  ok
-  tc   int8 D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 9.73e-05  vs fp16 input 8.19e-04 (peak 0.182)  ok
-  tc   int8 D=128 G=8  B=2  lens=[2049,33] splits=17  err 2.77e-04  vs fp16 input 2.17e-03 (peak 0.415)  ok
-  tc   int8 D=128 G=16 B=2  lens=[2049,33] splits=17  err 3.08e-04  vs fp16 input 2.33e-03 (peak 0.488)  ok
-  tc   int8 D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 6.61e-04  vs fp16 input 4.39e-03 (peak 0.999)  ok
-  tc   fp8  D= 64 G=4  B=1  lens=[1] splits=1   err 5.58e-04  vs fp16 input 3.52e-02 (peak 0.994)  ok
-  tc   fp8  D= 64 G=4  B=1  lens=[31] splits=1   err 2.05e-04  vs fp16 input 1.60e-02 (peak 0.438)  ok
-  tc   fp8  D= 64 G=4  B=1  lens=[32] splits=1   err 2.33e-04  vs fp16 input 1.30e-02 (peak 0.443)  ok
-  tc   fp8  D= 64 G=4  B=1  lens=[33] splits=1   err 1.92e-04  vs fp16 input 1.41e-02 (peak 0.475)  ok
-  tc   fp8  D= 64 G=4  B=1  lens=[1000] splits=8   err 3.39e-05  vs fp16 input 2.20e-03 (peak 0.089)  ok
-  tc   fp8  D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 5.58e-04  vs fp16 input 3.52e-02 (peak 1.000)  ok
-  tc   fp8  D= 64 G=4  B=1  lens=[8191] splits=64  err 1.33e-05  vs fp16 input 8.82e-04 (peak 0.031)  ok
-  tc   fp8  D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 9.28e-05  vs fp16 input 6.32e-03 (peak 0.181)  ok
-  tc   fp8  D= 64 G=8  B=2  lens=[2049,33] splits=17  err 2.25e-04  vs fp16 input 1.74e-02 (peak 0.422)  ok
-  tc   fp8  D= 64 G=16 B=2  lens=[2049,33] splits=17  err 2.08e-04  vs fp16 input 1.68e-02 (peak 0.480)  ok
-  tc   fp8  D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 4.88e-04  vs fp16 input 3.47e-02 (peak 1.000)  ok
-  tc   fp8  D=128 G=4  B=1  lens=[1] splits=1   err 5.58e-04  vs fp16 input 3.56e-02 (peak 1.000)  ok
-  tc   fp8  D=128 G=4  B=1  lens=[31] splits=1   err 2.47e-04  vs fp16 input 1.54e-02 (peak 0.464)  ok
-  tc   fp8  D=128 G=4  B=1  lens=[32] splits=1   err 2.27e-04  vs fp16 input 1.84e-02 (peak 0.387)  ok
-  tc   fp8  D=128 G=4  B=1  lens=[33] splits=1   err 2.16e-04  vs fp16 input 1.66e-02 (peak 0.443)  ok
-  tc   fp8  D=128 G=4  B=1  lens=[1000] splits=8   err 3.89e-05  vs fp16 input 2.46e-03 (peak 0.084)  ok
+  simt int8 D=128 G=4  B=1  lens=[8191] splits=64  err 7.56e-06  vs fp16 input 1.54e-04 (peak 0.030)  ok
+  simt int8 D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.07e-05  vs fp16 input 8.40e-04 (peak 0.182)  ok
+  simt int8 D=128 G=8  B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 2.22e-03 (peak 0.451)  ok
+  simt int8 D=128 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 2.48e-03 (peak 0.470)  ok
+  simt int8 D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.42e-04  vs fp16 input 3.91e-03 (peak 0.999)  ok
+  simt fp8  D= 64 G=4  B=1  lens=[1] splits=1   err 2.44e-04  vs fp16 input 3.52e-02 (peak 0.999)  ok
+  simt fp8  D= 64 G=4  B=1  lens=[31] splits=1   err 1.22e-04  vs fp16 input 1.58e-02 (peak 0.396)  ok
+  simt fp8  D= 64 G=4  B=1  lens=[32] splits=1   err 1.22e-04  vs fp16 input 1.61e-02 (peak 0.425)  ok
+  simt fp8  D= 64 G=4  B=1  lens=[33] splits=1   err 1.21e-04  vs fp16 input 1.37e-02 (peak 0.473)  ok
+  simt fp8  D= 64 G=4  B=1  lens=[64] splits=1   err 9.90e-05  vs fp16 input 1.20e-02 (peak 0.289)  ok
+  simt fp8  D= 64 G=4  B=1  lens=[1000] splits=8   err 2.97e-05  vs fp16 input 2.17e-03 (peak 0.093)  ok
+  simt fp8  D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.44e-04  vs fp16 input 3.52e-02 (peak 1.000)  ok
+  simt fp8  D= 64 G=4  B=1  lens=[8191] splits=64  err 7.62e-06  vs fp16 input 8.87e-04 (peak 0.030)  ok
+  simt fp8  D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.10e-05  vs fp16 input 8.31e-03 (peak 0.172)  ok
+  simt fp8  D= 64 G=8  B=2  lens=[2049,33] splits=17  err 1.21e-04  vs fp16 input 1.61e-02 (peak 0.465)  ok
+  simt fp8  D= 64 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.56e-02 (peak 0.426)  ok
+  simt fp8  D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.44e-04  vs fp16 input 3.52e-02 (peak 0.995)  ok
+  simt fp8  D=128 G=4  B=1  lens=[1] splits=1   err 2.09e-04  vs fp16 input 3.52e-02 (peak 0.999)  ok
+  simt fp8  D=128 G=4  B=1  lens=[31] splits=1   err 1.20e-04  vs fp16 input 1.51e-02 (peak 0.459)  ok
+  simt fp8  D=128 G=4  B=1  lens=[32] splits=1   err 1.20e-04  vs fp16 input 1.73e-02 (peak 0.469)  ok
+  simt fp8  D=128 G=4  B=1  lens=[33] splits=1   err 1.21e-04  vs fp16 input 1.77e-02 (peak 0.433)  ok
+  simt fp8  D=128 G=4  B=1  lens=[64] splits=1   err 1.22e-04  vs fp16 input 1.12e-02 (peak 0.328)  ok
+  simt fp8  D=128 G=4  B=1  lens=[1000] splits=8   err 3.05e-05  vs fp16 input 2.51e-03 (peak 0.079)  ok
+  simt fp8  D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.44e-04  vs fp16 input 3.56e-02 (peak 1.000)  ok
+  simt fp8  D=128 G=4  B=1  lens=[8191] splits=64  err 7.56e-06  vs fp16 input 8.26e-04 (peak 0.030)  ok
+  simt fp8  D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 6.06e-05  vs fp16 input 6.25e-03 (peak 0.186)  ok
+  simt fp8  D=128 G=8  B=2  lens=[2049,33] splits=17  err 1.21e-04  vs fp16 input 1.53e-02 (peak 0.449)  ok
+  simt fp8  D=128 G=16 B=2  lens=[2049,33] splits=17  err 1.22e-04  vs fp16 input 1.61e-02 (peak 0.488)  ok
+  simt fp8  D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.44e-04  vs fp16 input 3.56e-02 (peak 1.000)  ok
+  tc   fp16 D= 64 G=4  B=1  lens=[1] splits=1   err 0.00e+00  vs fp16 input 0.00e+00 (peak 1.000)  ok
+  tc   fp16 D= 64 G=4  B=1  lens=[31] splits=1   err 1.52e-04  vs fp16 input 1.52e-04 (peak 0.444)  ok
+  tc   fp16 D= 64 G=4  B=1  lens=[32] splits=1   err 1.39e-04  vs fp16 input 1.39e-04 (peak 0.402)  ok
+  tc   fp16 D= 64 G=4  B=1  lens=[33] splits=1   err 1.34e-04  vs fp16 input 1.34e-04 (peak 0.417)  ok
+  tc   fp16 D= 64 G=4  B=1  lens=[64] splits=1   err 9.48e-05  vs fp16 input 9.48e-05 (peak 0.303)  ok
+  tc   fp16 D= 64 G=4  B=1  lens=[1000] splits=8   err 2.99e-05  vs fp16 input 2.99e-05 (peak 0.079)  ok
+  tc   fp16 D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.18e-04  vs fp16 input 2.18e-04 (peak 0.997)  ok
+  tc   fp16 D= 64 G=4  B=1  lens=[8191] splits=64  err 8.83e-06  vs fp16 input 8.83e-06 (peak 0.031)  ok
+  tc   fp16 D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 7.63e-05  vs fp16 input 7.63e-05 (peak 0.186)  ok
+  tc   fp16 D= 64 G=8  B=2  lens=[2049,33] splits=17  err 1.63e-04  vs fp16 input 1.63e-04 (peak 0.423)  ok
+  tc   fp16 D= 64 G=16 B=2  lens=[2049,33] splits=17  err 1.65e-04  vs fp16 input 1.65e-04 (peak 0.414)  ok
+  tc   fp16 D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.53e-04  vs fp16 input 2.53e-04 (peak 0.999)  ok
+  tc   fp16 D=128 G=4  B=1  lens=[1] splits=1   err 0.00e+00  vs fp16 input 0.00e+00 (peak 1.000)  ok
+  tc   fp16 D=128 G=4  B=1  lens=[31] splits=1   err 1.65e-04  vs fp16 input 1.65e-04 (peak 0.470)  ok
+  tc   fp16 D=128 G=4  B=1  lens=[32] splits=1   err 1.79e-04  vs fp16 input 1.79e-04 (peak 0.512)  ok
+  tc   fp16 D=128 G=4  B=1  lens=[33] splits=1   err 1.68e-04  vs fp16 input 1.68e-04 (peak 0.464)  ok
+  tc   fp16 D=128 G=4  B=1  lens=[64] splits=1   err 1.56e-04  vs fp16 input 1.56e-04 (peak 0.355)  ok
+  tc   fp16 D=128 G=4  B=1  lens=[1000] splits=8   err 3.54e-05  vs fp16 input 3.54e-05 (peak 0.078)  ok
+  tc   fp16 D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.34e-04  vs fp16 input 2.34e-04 (peak 1.000)  ok
+  tc   fp16 D=128 G=4  B=1  lens=[8191] splits=64  err 1.17e-05  vs fp16 input 1.17e-05 (peak 0.027)  ok
+  tc   fp16 D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 7.95e-05  vs fp16 input 7.95e-05 (peak 0.178)  ok
+  tc   fp16 D=128 G=8  B=2  lens=[2049,33] splits=17  err 1.82e-04  vs fp16 input 1.82e-04 (peak 0.472)  ok
+  tc   fp16 D=128 G=16 B=2  lens=[2049,33] splits=17  err 1.65e-04  vs fp16 input 1.65e-04 (peak 0.490)  ok
+  tc   fp16 D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 2.77e-04  vs fp16 input 2.77e-04 (peak 0.997)  ok
+  tc   int8 D= 64 G=4  B=1  lens=[1] splits=1   err 6.04e-04  vs fp16 input 3.91e-03 (peak 0.999)  ok
+  tc   int8 D= 64 G=4  B=1  lens=[31] splits=1   err 1.84e-04  vs fp16 input 2.07e-03 (peak 0.423)  ok
+  tc   int8 D= 64 G=4  B=1  lens=[32] splits=1   err 2.03e-04  vs fp16 input 1.84e-03 (peak 0.424)  ok
+  tc   int8 D= 64 G=4  B=1  lens=[33] splits=1   err 2.14e-04  vs fp16 input 1.76e-03 (peak 0.368)  ok
+  tc   int8 D= 64 G=4  B=1  lens=[64] splits=1   err 1.80e-04  vs fp16 input 1.53e-03 (peak 0.315)  ok
+  tc   int8 D= 64 G=4  B=1  lens=[1000] splits=8   err 4.73e-05  vs fp16 input 3.58e-04 (peak 0.082)  ok
+  tc   int8 D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 6.61e-04  vs fp16 input 4.39e-03 (peak 1.000)  ok
+  tc   int8 D= 64 G=4  B=1  lens=[8191] splits=64  err 1.14e-05  vs fp16 input 1.30e-04 (peak 0.029)  ok
+  tc   int8 D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 1.10e-04  vs fp16 input 9.11e-04 (peak 0.165)  ok
+  tc   int8 D= 64 G=8  B=2  lens=[2049,33] splits=17  err 2.31e-04  vs fp16 input 2.07e-03 (peak 0.493)  ok
+  tc   int8 D= 64 G=16 B=2  lens=[2049,33] splits=17  err 2.54e-04  vs fp16 input 2.37e-03 (peak 0.439)  ok
+  tc   int8 D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 6.77e-04  vs fp16 input 4.39e-03 (peak 1.000)  ok
+  tc   int8 D=128 G=4  B=1  lens=[1] splits=1   err 5.73e-04  vs fp16 input 3.91e-03 (peak 0.998)  ok
+  tc   int8 D=128 G=4  B=1  lens=[31] splits=1   err 2.63e-04  vs fp16 input 2.34e-03 (peak 0.482)  ok
+  tc   int8 D=128 G=4  B=1  lens=[32] splits=1   err 2.90e-04  vs fp16 input 2.20e-03 (peak 0.486)  ok
+  tc   int8 D=128 G=4  B=1  lens=[33] splits=1   err 2.31e-04  vs fp16 input 1.98e-03 (peak 0.434)  ok
+  tc   int8 D=128 G=4  B=1  lens=[64] splits=1   err 1.64e-04  vs fp16 input 1.53e-03 (peak 0.303)  ok
+  tc   int8 D=128 G=4  B=1  lens=[1000] splits=8   err 4.22e-05  vs fp16 input 3.70e-04 (peak 0.086)  ok
+  tc   int8 D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 6.38e-04  vs fp16 input 4.39e-03 (peak 0.999)  ok
+  tc   int8 D=128 G=4  B=1  lens=[8191] splits=64  err 1.58e-05  vs fp16 input 1.51e-04 (peak 0.031)  ok
+  tc   int8 D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 1.06e-04  vs fp16 input 8.74e-04 (peak 0.178)  ok
+  tc   int8 D=128 G=8  B=2  lens=[2049,33] splits=17  err 2.95e-04  vs fp16 input 2.05e-03 (peak 0.447)  ok
+  tc   int8 D=128 G=16 B=2  lens=[2049,33] splits=17  err 2.84e-04  vs fp16 input 2.25e-03 (peak 0.489)  ok
+  tc   int8 D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 6.00e-04  vs fp16 input 4.15e-03 (peak 0.999)  ok
+  tc   fp8  D= 64 G=4  B=1  lens=[1] splits=1   err 5.58e-04  vs fp16 input 3.52e-02 (peak 0.995)  ok
+  tc   fp8  D= 64 G=4  B=1  lens=[31] splits=1   err 2.78e-04  vs fp16 input 1.48e-02 (peak 0.465)  ok
+  tc   fp8  D= 64 G=4  B=1  lens=[32] splits=1   err 1.95e-04  vs fp16 input 1.70e-02 (peak 0.420)  ok
+  tc   fp8  D= 64 G=4  B=1  lens=[33] splits=1   err 2.32e-04  vs fp16 input 1.42e-02 (peak 0.439)  ok
+  tc   fp8  D= 64 G=4  B=1  lens=[64] splits=1   err 1.48e-04  vs fp16 input 9.59e-03 (peak 0.373)  ok
+  tc   fp8  D= 64 G=4  B=1  lens=[1000] splits=8   err 3.34e-05  vs fp16 input 2.42e-03 (peak 0.082)  ok
+  tc   fp8  D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 5.58e-04  vs fp16 input 3.56e-02 (peak 0.997)  ok
+  tc   fp8  D= 64 G=4  B=1  lens=[8191] splits=64  err 1.27e-05  vs fp16 input 9.23e-04 (peak 0.026)  ok
+  tc   fp8  D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 8.67e-05  vs fp16 input 5.42e-03 (peak 0.186)  ok
+  tc   fp8  D= 64 G=8  B=2  lens=[2049,33] splits=17  err 2.52e-04  vs fp16 input 1.72e-02 (peak 0.512)  ok
+  tc   fp8  D= 64 G=16 B=2  lens=[2049,33] splits=17  err 2.17e-04  vs fp16 input 1.58e-02 (peak 0.459)  ok
+  tc   fp8  D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 5.58e-04  vs fp16 input 3.52e-02 (peak 1.000)  ok
+  tc   fp8  D=128 G=4  B=1  lens=[1] splits=1   err 5.58e-04  vs fp16 input 3.56e-02 (peak 0.999)  ok
+  tc   fp8  D=128 G=4  B=1  lens=[31] splits=1   err 2.09e-04  vs fp16 input 1.39e-02 (peak 0.407)  ok
+  tc   fp8  D=128 G=4  B=1  lens=[32] splits=1   err 2.60e-04  vs fp16 input 1.45e-02 (peak 0.477)  ok
+  tc   fp8  D=128 G=4  B=1  lens=[33] splits=1   err 2.12e-04  vs fp16 input 1.54e-02 (peak 0.403)  ok
+  tc   fp8  D=128 G=4  B=1  lens=[64] splits=1   err 1.69e-04  vs fp16 input 1.30e-02 (peak 0.348)  ok
+  tc   fp8  D=128 G=4  B=1  lens=[1000] splits=8   err 4.29e-05  vs fp16 input 2.57e-03 (peak 0.080)  ok
   tc   fp8  D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 5.58e-04  vs fp16 input 3.61e-02 (peak 1.000)  ok
-  tc   fp8  D=128 G=4  B=1  lens=[8191] splits=64  err 1.42e-05  vs fp16 input 8.53e-04 (peak 0.032)  ok
-  tc   fp8  D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 9.38e-05  vs fp16 input 5.28e-03 (peak 0.199)  ok
-  tc   fp8  D=128 G=8  B=2  lens=[2049,33] splits=17  err 2.46e-04  vs fp16 input 1.76e-02 (peak 0.503)  ok
-  tc   fp8  D=128 G=16 B=2  lens=[2049,33] splits=17  err 2.62e-04  vs fp16 input 1.57e-02 (peak 0.459)  ok
-  tc   fp8  D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 5.58e-04  vs fp16 input 3.56e-02 (peak 0.999)  ok
+  tc   fp8  D=128 G=4  B=1  lens=[8191] splits=64  err 1.58e-05  vs fp16 input 8.58e-04 (peak 0.029)  ok
+  tc   fp8  D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 9.13e-05  vs fp16 input 5.68e-03 (peak 0.178)  ok
+  tc   fp8  D=128 G=8  B=2  lens=[2049,33] splits=17  err 2.33e-04  vs fp16 input 1.51e-02 (peak 0.473)  ok
+  tc   fp8  D=128 G=16 B=2  lens=[2049,33] splits=17  err 3.36e-04  vs fp16 input 1.51e-02 (peak 0.594)  ok
+  tc   fp8  D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 4.88e-04  vs fp16 input 3.56e-02 (peak 0.998)  ok
+  tc   kivi4 D= 64 G=4  B=1  lens=[1] splits=1   err 2.44e-04  vs fp16 input 6.62e-02 (peak 0.999)  ok
+  tc   kivi4 D= 64 G=4  B=1  lens=[31] splits=1   err 1.82e-04  vs fp16 input 2.78e-02 (peak 0.435)  ok
+  tc   kivi4 D= 64 G=4  B=1  lens=[32] splits=1   err 1.62e-04  vs fp16 input 3.14e-02 (peak 0.496)  ok
+  tc   kivi4 D= 64 G=4  B=1  lens=[33] splits=1   err 2.16e-04  vs fp16 input 2.99e-02 (peak 0.378)  ok
+  tc   kivi4 D= 64 G=4  B=1  lens=[64] splits=1   err 1.06e-04  vs fp16 input 2.26e-02 (peak 0.281)  ok
+  tc   kivi4 D= 64 G=4  B=1  lens=[1000] splits=8   err 3.99e-05  vs fp16 input 6.25e-03 (peak 0.090)  ok
+  tc   kivi4 D= 64 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.53e-04  vs fp16 input 6.54e-02 (peak 0.996)  ok
+  tc   kivi4 D= 64 G=4  B=1  lens=[8191] splits=64  err 1.16e-05  vs fp16 input 2.46e-03 (peak 0.026)  ok
+  tc   kivi4 D= 64 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 8.13e-05  vs fp16 input 1.49e-02 (peak 0.195)  ok
+  tc   kivi4 D= 64 G=8  B=2  lens=[2049,33] splits=17  err 1.75e-04  vs fp16 input 3.46e-02 (peak 0.390)  ok
+  tc   kivi4 D= 64 G=16 B=2  lens=[2049,33] splits=17  err 2.02e-04  vs fp16 input 3.69e-02 (peak 0.431)  ok
+  tc   kivi4 D= 64 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 4.88e-04  vs fp16 input 6.57e-02 (peak 1.000)  ok
+  tc   kivi4 D=128 G=4  B=1  lens=[1] splits=1   err 2.44e-04  vs fp16 input 6.60e-02 (peak 1.000)  ok
+  tc   kivi4 D=128 G=4  B=1  lens=[31] splits=1   err 2.36e-04  vs fp16 input 3.35e-02 (peak 0.459)  ok
+  tc   kivi4 D=128 G=4  B=1  lens=[32] splits=1   err 1.76e-04  vs fp16 input 3.27e-02 (peak 0.406)  ok
+  tc   kivi4 D=128 G=4  B=1  lens=[33] splits=1   err 1.69e-04  vs fp16 input 3.17e-02 (peak 0.412)  ok
+  tc   kivi4 D=128 G=4  B=1  lens=[64] splits=1   err 1.50e-04  vs fp16 input 2.66e-02 (peak 0.309)  ok
+  tc   kivi4 D=128 G=4  B=1  lens=[1000] splits=8   err 3.33e-05  vs fp16 input 6.43e-03 (peak 0.074)  ok
+  tc   kivi4 D=128 G=4  B=4  lens=[4096,17,1,2049] splits=16  err 2.55e-04  vs fp16 input 6.63e-02 (peak 1.000)  ok
+  tc   kivi4 D=128 G=4  B=1  lens=[8191] splits=64  err 1.41e-05  vs fp16 input 2.37e-03 (peak 0.028)  ok
+  tc   kivi4 D=128 G=4  B=16 lens=[300,300,300,300,...] splits=3   err 8.23e-05  vs fp16 input 1.33e-02 (peak 0.191)  ok
+  tc   kivi4 D=128 G=8  B=2  lens=[2049,33] splits=17  err 2.05e-04  vs fp16 input 3.49e-02 (peak 0.465)  ok
+  tc   kivi4 D=128 G=16 B=2  lens=[2049,33] splits=17  err 2.15e-04  vs fp16 input 3.78e-02 (peak 0.521)  ok
+  tc   kivi4 D=128 G=16 B=4  lens=[4096,17,1,2049] splits=16  err 3.22e-04  vs fp16 input 6.59e-02 (peak 0.999)  ok
 all passed

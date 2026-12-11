@@ -2,8 +2,12 @@
   D= 64 int8 V: 512000 values, 0 differ; 8000 scales, 0 differ
   D= 64 fp8  K: 512000 values, 0 differ; 8000 scales, 0 differ
   D= 64 fp8  V: 512000 values, 0 differ; 8000 scales, 0 differ
+  D= 64 kivi4 K: 507904 values, 0 differ; 31744 scales, 0 differ; 4096 residual values, 0 differ
+  D= 64 kivi4 V: 512000 values, 0 differ; 16000 scales, 0 differ
   D=128 int8 K: 1024000 values, 0 differ; 8000 scales, 0 differ
   D=128 int8 V: 1024000 values, 0 differ; 8000 scales, 0 differ
   D=128 fp8  K: 1024000 values, 0 differ; 8000 scales, 0 differ
   D=128 fp8  V: 1024000 values, 0 differ; 8000 scales, 0 differ
+  D=128 kivi4 K: 1015808 values, 0 differ; 63488 scales, 0 differ; 8192 residual values, 0 differ
+  D=128 kivi4 V: 1024000 values, 0 differ; 16000 scales, 0 differ
 bit-exact

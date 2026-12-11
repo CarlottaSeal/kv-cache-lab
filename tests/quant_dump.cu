@@ -1,5 +1,7 @@
-// Appends K/V tokens through append_kv into INT8 and FP8 caches and writes inputs and the
-// resulting bytes and scales for scripts/check_quant.py to compare against PyTorch.
+// Appends K/V tokens through append_kv into INT8, FP8 and KIVI4 caches and writes inputs and
+// the resulting bytes and scales for scripts/check_quant.py to compare against PyTorch. KIVI4
+// is appended as tokens 0..499, 500..516, then one token per call, so most pages are finished
+// from the FP16 residual.
 //   quant_dump <out.bin> <head_dim>
 // Rows: Gaussian with a few large channels, all-zero, tiny (FP16 subnormal), and rows whose
 // scale comes out exactly 1 so values sit on INT8 / FP8 rounding ties.
@@ -58,10 +60,30 @@ int main(int argc, char** argv) {
             CK(cudaMemcpy(buf.data(), pool, buf.size(), cudaMemcpyDeviceToHost));
             fwrite(buf.data(), 1, buf.size(), f);
         }
-        for (float* sc : {kv.k_scale, kv.v_scale}) {
+        for (void* sc : {kv.k_scale, kv.v_scale}) {
             CK(cudaMemcpy(s.data(), sc, s.size() * sizeof(float), cudaMemcpyDeviceToHost));
             fwrite(s.data(), sizeof(float), s.size(), f);
         }
+        free_cache(kv);
+    }
+    {
+        PagedKV kv = alloc_cache(slots, H, D, KvType::KIVI4, 1);
+        kv.pages = d_pages, kv.page_stride = npages, kv.lens = d_lens;
+        for (int a = 0; a < n;) {
+            const int b = a == 0 ? 500 : a == 500 ? 517 : a + 1;
+            append_kv(kv, d_kn + (size_t)a * H * D, d_vn + (size_t)a * H * D, d_seq + a, d_pos + a, b - a);
+            a = b;
+        }
+        CK(cudaDeviceSynchronize());
+        auto put = [&](const void* d, size_t bytes) {
+            const auto h = to_host<unsigned char>(d, bytes);
+            fwrite(h.data(), 1, bytes, f);
+        };
+        put(kv.k, slots * D / 2);
+        put(kv.v, slots * D / 2);
+        put(kv.k_scale, slots / PAGE * 2 * D * sizeof(half));
+        put(kv.v_scale, slots * 2 * sizeof(half));
+        put(kv.k_res, (size_t)H * PAGE * D * sizeof(half));
         free_cache(kv);
     }
     fclose(f);
