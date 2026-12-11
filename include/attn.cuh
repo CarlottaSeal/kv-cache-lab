@@ -36,7 +36,8 @@ struct PagedKV {
     int head_dim;        // 64 or 128
     KvType type;
     int gqa = 4;         // Q heads per KV head: 4, 8 or 16
-    half* k_res = nullptr;   // KIVI4 only
+    half* k_res = nullptr;          // KIVI4 only
+    const int* res_slot = nullptr;  // KIVI4: k_res slot of sequence b, [batch] (default b)
 };
 
 // Decode attention, one query token per sequence: q [batch, kv_heads·gqa, head_dim] FP16,
@@ -45,6 +46,10 @@ struct PagedKV {
 // CUDA-core kernel (FMAs), kept for comparison. KIVI4 has only the tensor-core kernel.
 void decode_attn(half* out, const half* q, const PagedKV& kv, int batch, int max_len, float scale,
                  bool tensor_cores = true);
+
+// Allocates the split workspace for up to this shape now, so later calls (e.g. inside a CUDA
+// Graph capture) don't have to
+void decode_attn_reserve(int batch, int kv_heads, int gqa, int max_len);
 
 // The split count the launcher picks for this shape (for reports)
 int decode_attn_splits(int batch, int kv_heads, int max_len);

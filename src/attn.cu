@@ -542,7 +542,8 @@ template <int D, int G>
 __global__ void __launch_bounds__(THREADS)
 kivi_kernel(const half* __restrict__ q, const unsigned char* __restrict__ kpool,
             const unsigned char* __restrict__ vpool, const half* __restrict__ kparam,
-            const unsigned* __restrict__ vparam, const half* __restrict__ kres, const int* __restrict__ pages,
+            const unsigned* __restrict__ vparam, const half* __restrict__ kres, const int* __restrict__ res_slot,
+            const int* __restrict__ pages,
             int page_stride, const int* __restrict__ lens, int kv_heads, int pages_per_split, float scale,
             float* __restrict__ o_part, float* __restrict__ ml_part) {
     constexpr int KW = D / 32;   // words of a K row per lane (D/4 dims)
@@ -692,7 +693,7 @@ kivi_kernel(const half* __restrict__ q, const unsigned char* __restrict__ kpool,
     if (full >= p0 && full < pend && (full - p0) % WARPS == warp) {
         const int n = len - full * PAGE;
         load_v(base(full), n);
-        const half* kb = kres + ((size_t)b * kv_heads + kvh) * PAGE * D + t * D / 4;
+        const half* kb = kres + ((size_t)(res_slot ? res_slot[b] : b) * kv_heads + kvh) * PAGE * D + t * D / 4;
         float s[4][4] = {};
 #pragma unroll
         for (int i = 0; i < 4; i++) {
@@ -792,6 +793,7 @@ __global__ void kivi_quant_k(PagedKV kv, const half* __restrict__ k_new, const i
     if (item >= n * kv.kv_heads) return;
     const int i = item / kv.kv_heads, h = item % kv.kv_heads, ps = pos[i], sq = seq[i];
     if (ps % PAGE != PAGE - 1) return;
+    const int slot = kv.res_slot ? kv.res_slot[sq] : sq;
 
     float x[PAGE][VEC];
 #pragma unroll
@@ -799,7 +801,7 @@ __global__ void kivi_quant_k(PagedKV kv, const half* __restrict__ k_new, const i
         const int j = i - (PAGE - 1) + r;
         const half* src = j >= 0 && seq[j] == sq && pos[j] == ps - (PAGE - 1) + r
                               ? k_new + ((size_t)j * kv.kv_heads + h) * D
-                              : kv.k_res + (((size_t)sq * kv.kv_heads + h) * PAGE + r) * D;
+                              : kv.k_res + (((size_t)slot * kv.kv_heads + h) * PAGE + r) * D;
 #pragma unroll
         for (int e = 0; e < VEC; e++) x[r][e] = __half2float(src[lane * VEC + e]);
     }
@@ -835,7 +837,8 @@ __global__ void kivi_append(PagedKV kv, const half* __restrict__ k_new, const ha
     if (!is_v) {
         const int ahead = PAGE - 1 - ps % PAGE, j = i + ahead;
         if (j < n && seq[j] == sq && pos[j] == ps + ahead) return;   // page done by kivi_quant_k
-        half* dst = kv.k_res + (((size_t)sq * kv.kv_heads + h) * PAGE + ps % PAGE) * D + lane * VEC;
+        const int slot = kv.res_slot ? kv.res_slot[sq] : sq;
+        half* dst = kv.k_res + (((size_t)slot * kv.kv_heads + h) * PAGE + ps % PAGE) * D + lane * VEC;
 #pragma unroll
         for (int e = 0; e < VEC; e++) dst[e] = src[e];
         return;
@@ -878,7 +881,8 @@ void launch(half* out, const half* q, const PagedKV& kv, int batch, int nsplit, 
         kivi_kernel<D, G><<<grid, THREADS>>>(q, static_cast<const unsigned char*>(kv.k),
                                              static_cast<const unsigned char*>(kv.v),
                                              static_cast<const half*>(kv.k_scale),
-                                             static_cast<const unsigned*>(kv.v_scale), kv.k_res, kv.pages,
+                                             static_cast<const unsigned*>(kv.v_scale), kv.k_res, kv.res_slot,
+                                             kv.pages,
                                              kv.page_stride, kv.lens, kv.kv_heads, pps, scale, g_o_part, g_ml_part);
     } else {
         auto kernel = tc ? tc_kernel<D, G, E> : split_kernel<D, G, E>;
@@ -924,11 +928,10 @@ int decode_attn_splits(int batch, int kv_heads, int max_len) {
     return nsplit;
 }
 
-void decode_attn(half* out, const half* q, const PagedKV& kv, int batch, int max_len, float scale, bool tc) {
-    check_dim(kv.head_dim);
+void decode_attn_reserve(int batch, int kv_heads, int gqa, int max_len) {
     int nsplit, pps;
-    plan(batch, kv.kv_heads, max_len, nsplit, pps);
-    const size_t rows = (size_t)batch * kv.kv_heads * kv.gqa * nsplit;
+    plan(batch, kv_heads, max_len, nsplit, pps);
+    const size_t rows = (size_t)batch * kv_heads * gqa * nsplit;
     if (rows > g_part_rows) {
         cudaFree(g_o_part);
         cudaFree(g_ml_part);
@@ -936,6 +939,13 @@ void decode_attn(half* out, const half* q, const PagedKV& kv, int batch, int max
         CK(cudaMalloc(&g_ml_part, rows * 2 * sizeof(float)));
         g_part_rows = rows;
     }
+}
+
+void decode_attn(half* out, const half* q, const PagedKV& kv, int batch, int max_len, float scale, bool tc) {
+    check_dim(kv.head_dim);
+    int nsplit, pps;
+    plan(batch, kv.kv_heads, max_len, nsplit, pps);
+    decode_attn_reserve(batch, kv.kv_heads, kv.gqa, max_len);
     if (kv.head_dim == 64) launch<64>(out, q, kv, batch, nsplit, pps, scale, tc);
     else launch<128>(out, q, kv, batch, nsplit, pps, scale, tc);
 }
