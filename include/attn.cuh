@@ -29,7 +29,10 @@ struct PagedKV {
 
 // Decode attention, one query token per sequence: q [batch, kv_heads·gqa, head_dim] FP16,
 // out the same shape. max_len bounds lens[] and sizes the grid. scale multiplies q·k.
-void decode_attn(half* out, const half* q, const PagedKV& kv, int batch, int max_len, float scale);
+// tensor_cores: S and P·V as mma.sync with the Q heads of a KV head as M; false runs the
+// CUDA-core kernel (FMAs), kept for comparison.
+void decode_attn(half* out, const half* q, const PagedKV& kv, int batch, int max_len, float scale,
+                 bool tensor_cores = true);
 
 // The split count the launcher picks for this shape (for reports)
 int decode_attn_splits(int batch, int kv_heads, int max_len);

@@ -37,6 +37,8 @@ static std::vector<float> reference(const std::vector<half>& q, const std::vecto
     return out;
 }
 
+static bool g_tc = false;   // tensor-core kernel
+
 static bool run_case(KvType type, int D, std::vector<int> lens, std::mt19937& rng, int gqa = 4) {
     const int kv_heads = 8, nqh = kv_heads * gqa, B = (int)lens.size();
     const int max_len = *std::max_element(lens.begin(), lens.end());
@@ -62,7 +64,7 @@ static bool run_case(KvType type, int D, std::vector<int> lens, std::mt19937& rn
     kv.pages = d_pages, kv.page_stride = page_stride, kv.lens = d_lens, kv.gqa = gqa;
     CK(cudaMalloc(&d_out, q.size() * sizeof(half)));
     append_kv(kv, d_kn, d_vn, d_seq, d_pos, n);
-    decode_attn(d_out, d_q, kv, B, max_len, scale);
+    decode_attn(d_out, d_q, kv, B, max_len, scale, g_tc);
     CK(cudaDeviceSynchronize());
     std::vector<half> got(q.size());
     CK(cudaMemcpy(got.data(), d_out, got.size() * sizeof(half), cudaMemcpyDeviceToHost));
@@ -90,7 +92,7 @@ static bool run_case(KvType type, int D, std::vector<int> lens, std::mt19937& rn
     }
     // FP16 output rounding is 2^-11 relative; allow a few ulps of the largest value
     const bool ok = worst <= 4e-3f * std::max(peak, 1e-3f);
-    printf("  %-4s D=%3d G=%-2d B=%-2d lens=[", kv_name(type), D, gqa, B);
+    printf("  %-4s %-4s D=%3d G=%-2d B=%-2d lens=[", g_tc ? "tc" : "simt", kv_name(type), D, gqa, B);
     for (int i = 0; i < std::min(B, 4); i++) printf("%s%d", i ? "," : "", lens[i]);
     printf("%s] splits=%-3d err %.2e  vs fp16 input %.2e (peak %.3f)  %s\n", B > 4 ? ",..." : "",
            decode_attn_splits(B, kv_heads, max_len), worst, qerr, peak, ok ? "ok" : "FAIL");
@@ -104,8 +106,10 @@ static bool run_case(KvType type, int D, std::vector<int> lens, std::mt19937& rn
 int main() {
     std::mt19937 rng(7);
     int fails = 0;
+    for (bool tc : {false, true})
     for (KvType type : {KvType::FP16, KvType::INT8, KvType::FP8})
         for (int D : {64, 128}) {
+            g_tc = tc;
             fails += !run_case(type, D, {1}, rng);
             fails += !run_case(type, D, {31}, rng);
             fails += !run_case(type, D, {32}, rng);
@@ -116,6 +120,7 @@ int main() {
             fails += !run_case(type, D, std::vector<int>(16, 300), rng);
             fails += !run_case(type, D, {2049, 33}, rng, 8);
             fails += !run_case(type, D, {2049, 33}, rng, 16);
+            fails += !run_case(type, D, {4096, 17, 1, 2049}, rng, 16);
         }
     printf("%s\n", fails ? "FAILED" : "all passed");
     return fails ? 1 : 0;

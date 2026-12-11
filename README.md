@@ -18,7 +18,7 @@ cmake -S . -B build -DCUDA_ARCH=120
 cmake --build build --config Release
 build/Release/read_bw              # sequential-read ceiling
 build/Release/test_attn            # kernel vs CPU reference, all formats
-build/Release/bench_attn [--contig] [--gqa N] [D B L]
+build/Release/bench_attn [--contig] [--gqa N] [--simt] [D B L]
 build/Release/quant_dump data/quant_64.bin 64
 python scripts/check_quant.py data/quant_64.bin      # append bytes vs PyTorch
 python scripts/kv_stats.py                           # real K/V statistics, attention error
@@ -28,7 +28,7 @@ python scripts/ppl.py                                # fake-quant perplexity
 The Python scripts want torch with sm_120 support, transformers, the Llama 3.2 1B weights
 (path in `scripts/kvq.py`) and three Project Gutenberg books in `data/text/` (1342, 2701, 98).
 
-## Layout and kernel
+## Layout and kernels
 
 The cache is a pool of 32-token pages, `[pages, kv_heads, 32, head_dim]`, with a page table per
 sequence. A page of one head is contiguous: 4 KB of K at head_dim 64 in FP16, 2 KB in INT8/FP8.
@@ -39,11 +39,23 @@ head and K/V), so decode never re-quantizes anything.
 
 Decode attention is split-KV. A block owns one KV head, the Q heads that share it, and a run of
 pages; each of its 4 warps takes one page at a time, and a second kernel merges the splits.
-Inside a page, lane j computes the score of row j for every Q head, so K's scale multiplies the
-score once. V's scale is folded into p before P·V. Dequantization is the int8/fp8 to float
-conversion and nothing else.
+There are two versions of the block's inner loop:
 
-Two things got the FP16 kernel to the bandwidth ceiling:
+- **CUDA cores** (`split_kernel`, `--simt` in the benchmark). Lane j computes the score of K row
+  j for every Q head with FMAs, so K's scale multiplies the score once; V's scale is folded into
+  p, which goes through shared memory and is read four rows at a time in P·V.
+- **Tensor cores** (`tc_kernel`, the default). S = Q·Kᵀ and O += P·V are `mma.m16n8k16`, with the
+  Q heads of the KV head as the 16 rows (zero rows when there are fewer). Lane (g, t) loads
+  16-byte runs of K row g of each 8-token tile straight into registers; the dims inside the dot
+  product are permuted so those bytes already are the B fragment, and Q's A fragments are built
+  once in the same order. V works the same way: each lane loads the rows of the 8 tokens whose p
+  it holds, a contiguous run of D/8 dims each, and the output dims are un-permuted when the warp
+  writes its result. No shared memory until the merge. INT8 goes to FP16 exactly with a
+  byte-permute and a magic-number subtract, FP8 with the hardware fp8x2 conversion. K's scale
+  multiplies S in FP32; V's multiplies the V fragment in FP16 (folding it into p, as the
+  CUDA-core kernel does, would push small p·scale values into FP16 subnormals).
+
+Two things got the first kernel to the bandwidth ceiling, and the tensor-core one keeps both:
 
 - **Keep many loads in flight per warp.** The first version read V one row group at a time
   after the softmax, about five dependent DRAM round trips per page. Now the whole page of K and
@@ -57,81 +69,89 @@ Two things got the FP16 kernel to the bandwidth ceiling:
 A grid-stride `uint4` read kernel peaks at 829 GB/s (2 GB buffer); 32 MB reads at 743 GB/s,
 64 MB at 778. The benchmark flushes L2 with a 96 MB write before every timed launch and reports
 the median of 20. Percentages below are of 829 GB/s, counting the K/V bytes read (scales
-included).
+included). The largest attention reads land at 99–100%: the read kernel is a good target, not an
+exact limit.
 
-## FP16 baseline
+## FP16
 
-8 KV heads, 4 Q heads per KV head, pages in shuffled order:
+8 KV heads, 4 Q heads per KV head, pages in shuffled order, % of 829 GB/s:
 
-| head_dim | B | L | µs | % of 829 GB/s |
-|---|---|---|---|---|
-| 64 | 1 | 16K | 61.6 | 66% |
-| 64 | 1 | 128K | 365 | 89% |
-| 64 | 16 | 16K | 709 | 91% |
-| 64 | 64 | 16K | 2692 | 96% |
-| 128 | 1 | 16K | 113 | 72% |
-| 128 | 1 | 128K | 703 | 92% |
-| 128 | 4 | 128K | 2672 | 97% |
-| 128 | 16 | 32K | 2701 | 96% |
+| head_dim | B | L | tensor cores µs | tensor cores | CUDA cores |
+|---|---|---|---|---|---|
+| 64 | 1 | 16K | 57.3 | 71% | 66% |
+| 64 | 1 | 128K | 353 | 92% | 89% |
+| 64 | 16 | 16K | 676 | 96% | 92% |
+| 64 | 64 | 16K | 2600 | 100% | 96% |
+| 128 | 1 | 16K | 109 | 74% | 72% |
+| 128 | 1 | 128K | 690 | 94% | 92% |
+| 128 | 4 | 128K | 2619 | 99% | 97% |
+| 128 | 16 | 32K | 2607 | 99% | 96% |
 
-Pages in order instead of shuffled make no difference. B = 1 below 32K stays under 80% (16K is
-a 33 MB read at head_dim 64, where plain reads reach only 743 GB/s; the merge launch and the
-block ramp take a fixed few µs). The largest case, 4 GB of cache, drops to 88–91% in-order and
-shuffled alike; I didn't look into it.
+Pages in order instead of shuffled make no difference. B = 1 at 16K stays under 80% (a 33 MB
+read at head_dim 64, where plain reads reach only 743 GB/s; the merge launch and the block ramp
+take a fixed few µs). With the CUDA-core kernel the largest case, 4 GB of cache, dropped to
+88–91% in order and shuffled alike; I didn't look into it.
 
 ## INT8 and FP8: speed
 
 With a 4-byte scale per token per head, a 1-byte cache moves `2D / (D + 4)` times fewer bytes:
-1.88× at head_dim 64, 1.94× at 128. At GQA 4 the kernel gets close to that once the shape is
-bandwidth-bound (full table in `results/bench_gqa4.txt`):
+1.88× at head_dim 64, 1.94× at 128. Once the shape is bandwidth-bound the kernel gets close to
+that (GQA 4, tensor cores; full tables in `results/`):
 
 | head_dim | B | L | FP16 µs | INT8 µs | INT8 × | FP8 × |
 |---|---|---|---|---|---|---|
 | 64 | 1 | 1K | 10.4 | 8.4 | 1.24 | 1.24 |
-| 64 | 1 | 16K | 61.6 | 35.0 | 1.76 | 1.76 |
-| 64 | 1 | 128K | 365 | 199 | 1.84 | 1.84 |
-| 64 | 64 | 16K | 2692 | 1432 | 1.88 | 1.89 |
-| 128 | 1 | 4K | 39.1 | 24.9 | 1.57 | 1.58 |
-| 128 | 4 | 128K | 2672 | 1434 | 1.86 | 1.83 |
-| 128 | 64 | 16K | 5625 | 2788 | 2.02 | 2.01 |
+| 64 | 1 | 16K | 57.3 | 35.0 | 1.64 | 1.56 |
+| 64 | 1 | 128K | 353 | 199 | 1.78 | 1.78 |
+| 64 | 64 | 16K | 2600 | 1419 | 1.83 | 1.83 |
+| 128 | 1 | 4K | 37.1 | 24.7 | 1.50 | 1.51 |
+| 128 | 4 | 128K | 2619 | 1389 | 1.89 | 1.89 |
+| 128 | 64 | 16K | 5172 | 2723 | 1.90 | 1.89 |
 
-Short contexts gain less because the launch is mostly fixed cost. The 2.02× at 128 / 64 / 16K is
-above the byte limit only because FP16 is at 92% there and INT8 at 96%.
+Short contexts gain less because the launch is mostly fixed cost. At GQA 4 the CUDA-core kernel
+is within about 10% of these numbers (`results/bench_gqa4_simt.txt`).
 
 The append (quantize and scatter into the page) matches a PyTorch reference bit for bit, bytes
 and scales, on rows that include zeros, FP16 subnormals, outlier channels, values that sit
 exactly on INT8 and FP8 rounding ties, and FP8 subnormals. Division in the kernel is
 `__fdiv_rn`: with `--use_fast_math` a plain `/` is approximate and the bytes stop matching.
 
-## When dequantization isn't the problem, and what is
+## Dequantization isn't the problem; FLOPs per byte are
 
 The question going in was whether converting int8/fp8 to float would make the kernel compute
-bound. At GQA 4 it doesn't come close: under ncu at head_dim 64, B = 64, 16K, the INT8 kernel
-executes 320 M warp instructions against FP16's 295 M (+8% for half the bytes), DRAM is at 94% of
-peak, and the SMs issue in 29% of cycles.
+bound. At GQA 4 it doesn't come close: under ncu at head_dim 64, B = 64, 16K, the CUDA-core
+INT8 kernel executes 320 M warp instructions against FP16's 295 M (+8% for half the bytes), DRAM
+is at 94% of peak, and the SMs issue in 29% of cycles.
 
 What does change the picture is the number of Q heads per KV head. Every K and V element costs
 one FMA per Q head in the scores and one in P·V, so a 1-byte cache with GQA G does 4G FLOPs per
 byte. Against ~44 TFLOPS of FP32 and 829 GB/s, the ridge is ~53 FLOPs/byte: GQA 16 with a 1-byte
 cache (64 FLOPs/byte) is past it before counting any conversion, shared-memory or shuffle
-instructions.
+instructions. Measured at B = 64, 16K:
 
-| head_dim 64, B = 64, 16K | FP16 µs | INT8 µs | INT8 × |
-|---|---|---|---|
-| GQA 4 (Llama 3 8B) | 2692 | 1432 | 1.88 |
-| GQA 8 (Llama 3 70B) | 2713 | 1434 | 1.89 |
-| GQA 16 (Llama 3 405B) | 2813 | 2424 | 1.16 |
+| | head_dim 64, CUDA cores | head_dim 64, tensor cores | head_dim 128, CUDA cores | head_dim 128, tensor cores |
+|---|---|---|---|---|
+| GQA 4 (as Llama 3 8B), INT8 × | 1.87 | 1.83 | 1.90 | 1.90 |
+| GQA 8 (as Llama 3 70B), INT8 × | 1.87 | 1.83 | 1.85 | 1.92 |
+| GQA 16 (as Llama 3 405B), INT8 × | 1.16 | 1.82 | 1.89 | 1.93 |
+| GQA 16, FP16 % of ceiling | 93% | 99% | 80% | 98% |
 
-At head_dim 64 and GQA 16, every shape from B = 1 to 64 sits at 1.1–1.25×. ncu at B = 64, 16K: 897 M warp
-instructions, FMA pipe 37%, LSU pipe 70%, issue in 50% of cycles with only 16% of warp slots
-occupied (193 registers per thread).
+On CUDA cores, at head_dim 64 and GQA 16, every shape from B = 1 to 64 sat at 1.1–1.25×. ncu at
+B = 64, 16K: 897 M warp instructions, FMA pipe 37%, LSU pipe 70%, issue in 50% of cycles with
+only 16% of warp slots occupied (193 registers per thread). The LSU pipe had been at 95% before
+P·V stopped broadcasting p with one `__shfl_sync` per row per Q head; that change lifted GQA 16
+FP16 at head_dim 128 from ~52% to ~77%, but left the kernel out of issue slots.
 
-The LSU pipe was at 95% before one change: P·V used to broadcast each p with `__shfl_sync`, one
-shuffle per row per Q head. Now each warp writes its page's p to shared memory once and P·V reads
-four rows at a time as a `float4`. That took GQA 16 FP16 at head_dim 128 from ~52% to ~77% of the
-ceiling and moved INT8 at head_dim 64 from ~49% to ~57%, but the CUDA-core design is still out
-of issue slots at GQA 16. The way past it would be tensor cores: 16 Q heads fill the M = 16 of an
-`mma.m16n8k16`. Not done here.
+The tensor-core kernel moves the per-Q-head work onto the MMA. What stays on the CUDA cores, the
+conversion and the V scale, costs the same per byte whatever the GQA ratio. Same shape, INT8:
+145 M warp instructions instead of 897 M, issue in 13% of cycles, tensor pipe 26%, DRAM 94%, and
+1.82× over FP16 instead of 1.16×. Across the GQA 16 sweep the tensor-core kernel is 1.3–1.8×
+faster than the CUDA-core one for INT8; at GQA 4 the two are within about 10%, the
+tensor-core one ahead in most shapes.
+
+Precision: P, q·scale and V·scale are rounded to FP16 for the MMA. Against the CPU reference the
+worst error in the tests is 6.8e-4 (peak 1.0) for the tensor-core kernel and 2.4e-4 for the
+CUDA-core one, both far inside the error quantization itself adds.
 
 ## Accuracy on real K/V
 
@@ -184,9 +204,9 @@ doesn't test.
 
 ## When KV quantization is worth it
 
-- **The attention kernel**: 1.8–2.0× at GQA 4 (1.6–1.9× at GQA 8) once the read is big enough to be
-  bandwidth-bound (roughly B·L ≥ 16K tokens at head_dim 64); 1.2–1.6× at short single contexts;
-  little at GQA 16 on CUDA cores.
+- **The attention kernel**: 1.7–1.9× at GQA 4, 8 and 16 with the tensor-core kernel once the read
+  is big enough to be bandwidth-bound (roughly B·L ≥ 16K tokens); 1.0–1.5× at short single
+  contexts. On CUDA cores GQA 16 gets little at head_dim 64 (1.16×) because it's issue-bound.
 - **A whole decode step**: attention is only part of the step. In
   [llama-cuda-inference](https://github.com/CarlottaSeal/llama-cuda-inference) (the same 1B
   model, FP16), decode attention at ~1900 cached tokens was ~5% of a step and ran at ~300 GB/s,
@@ -201,7 +221,7 @@ doesn't test.
 
 - Single layer; no end-to-end speedup claims. Accuracy is fake-quant in PyTorch.
 - Scales are FP32; FP16 scales would raise the byte limit from 1.88× to 1.94× at head_dim 64.
-- No tensor-core path, so GQA 16 is issue-bound.
+- The tensor-core kernel at FP16 head_dim 128 uses 255 registers and spills a little to stack.
 - B = 1 below 32K doesn't reach 80% of the read ceiling.
 - No INT4 kernel; INT4 results are accuracy only.
 - Under ncu, use `--clock-control none`; with locked clocks one INT8 run timed at 2–3 ms
@@ -211,7 +231,7 @@ doesn't test.
 
 ```
 include/attn.cuh          cache layout, formats, API
-src/attn.cu               split kernel, merge kernel, append
+src/attn.cu               CUDA-core and tensor-core decode kernels, merge, append
 bench/read_bw.cu          sequential-read ceiling
 bench/bench_attn.cu       format × B × L × GQA sweep
 tests/test_attn.cu        kernel vs CPU reference on the dequantized cache

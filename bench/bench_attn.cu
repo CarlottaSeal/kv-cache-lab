@@ -1,8 +1,8 @@
 // Decode attention timing over batch × context length for FP16, INT8 and FP8 caches.
 // Bandwidth counts the K/V bytes read (scales included); %ceil is against the sequential-read
 // rate from read_bw (829 GB/s on this GPU), speedup against FP16 at the same shape.
-//   bench_attn [--contig] [--gqa N] [D B L]
-//   pages in order instead of shuffled; Q heads per KV head (4); one shape only
+//   bench_attn [--contig] [--gqa N] [--simt] [D B L]
+//   pages in order instead of shuffled; Q heads per KV head (4); CUDA-core kernel; one shape only
 
 #include "host_util.h"
 #include <cmath>
@@ -13,6 +13,8 @@ int main(int argc, char** argv) {
     const bool contig = argc > a && !strcmp(argv[a], "--contig");
     a += contig;
     if (argc > a + 1 && !strcmp(argv[a], "--gqa")) gqa = atoi(argv[a + 1]), a += 2;
+    const bool tc = !(argc > a && !strcmp(argv[a], "--simt"));
+    a += !tc;
     const int only_d = argc > a + 2 ? atoi(argv[a]) : 0;
     const int only_b = only_d ? atoi(argv[a + 1]) : 0, only_l = only_d ? atoi(argv[a + 2]) : 0;
     const float ceiling = 829.0f;
@@ -37,8 +39,8 @@ int main(int argc, char** argv) {
     CK(cudaMemset(d_q, 0x22, 64 * nqh * 128 * sizeof(half)));
 
     Bench bench;
-    printf("pages %s, gqa %d\n%4s %3s %7s %6s | %8s %5s | %8s %5s %5s | %8s %5s %5s\n",
-           contig ? "in order" : "shuffled", gqa, "D",
+    printf("pages %s, gqa %d, %s\n%4s %3s %7s %6s | %8s %5s | %8s %5s %5s | %8s %5s %5s\n",
+           contig ? "in order" : "shuffled", gqa, tc ? "tensor cores" : "CUDA cores", "D",
            "B", "L", "splits", "fp16 us", "%ceil", "int8 us", "x", "%ceil", "fp8 us", "x", "%ceil");
     for (int D : {64, 128})
         for (int B : {1, 4, 16, 64})
@@ -54,7 +56,7 @@ int main(int argc, char** argv) {
                 float t16 = 0;
                 for (KvType type : {KvType::FP16, KvType::INT8, KvType::FP8}) {
                     PagedKV kv{d_k, d_v, d_ks, d_vs, d_pages, page_stride, d_lens, kv_heads, D, type, gqa};
-                    const float t = bench.us([&] { decode_attn(d_out, d_q, kv, B, L, scale); });
+                    const float t = bench.us([&] { decode_attn(d_out, d_q, kv, B, L, scale, tc); });
                     const int row_bytes = type == KvType::FP16 ? D * 2 : D + 4;
                     const double gbs = 2.0 * B * L * kv_heads * row_bytes / (t * 1e3);
                     if (type == KvType::FP16) {
