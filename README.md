@@ -1,9 +1,9 @@
 # kv-cache-lab
 
-How much faster does decode attention get when the KV cache is INT8 or FP8 instead of FP16,
-and what does it cost in accuracy? This repo has a paged split-KV decode attention kernel for
-the three formats, a quantizing append, a benchmark across batch, context length and GQA ratio,
-and accuracy measured on real K/V from Llama 3.2 1B.
+How much faster does decode attention get when the KV cache is INT8, FP8 or 4-bit instead of
+FP16, and what does it cost in accuracy? This repo has a paged split-KV decode attention kernel
+for FP16, INT8, FP8 and a KIVI-style 4-bit format, a quantizing append, a benchmark across
+batch, context length and GQA ratio, and accuracy measured on real K/V from Llama 3.2 1B.
 
 Scope: one attention layer. Speed numbers are for that kernel alone, not a whole model.
 Accuracy is fake-quant in PyTorch (K/V are quantized and dequantized inside HF's attention),
@@ -31,7 +31,7 @@ The Python scripts want torch with sm_120 support, transformers, the Llama 3.2 1
 ## Layout and kernels
 
 The cache is a pool of 32-token pages, `[pages, kv_heads, 32, head_dim]`, with a page table per
-sequence. A page of one head is contiguous: 4 KB of K at head_dim 64 in FP16, 2 KB in INT8/FP8.
+sequence. A page of one head is contiguous: 4 KB of K at head_dim 64 in FP16, 2 KB in INT8/FP8, 1 KB in KIVI4.
 
 INT8 and FP8 (E4M3) keep one FP32 scale per token per head: `scale = amax / 127` or `amax / 448`,
 values rounded to nearest even. A token is quantized when it is appended (one warp per token,
@@ -153,15 +153,64 @@ Precision: P, q·scale and V·scale are rounded to FP16 for the MMA. Against the
 worst error in the tests is 6.8e-4 (peak 1.0) for the tensor-core kernel and 2.4e-4 for the
 CUDA-core one, both far inside the error quantization itself adds.
 
+## KIVI4: 4-bit K per channel, V per token
+
+The format follows KIVI: 4-bit asymmetric, `x ≈ q · s + m` with `q` in 0..15, `s = (max - min) / 15`
+and `m = min` stored as FP16. K is grouped per channel over each full 32-token page, so the
+outlier channels (below) get their own scale; V is grouped per token over the head. The page a
+sequence is still filling can't be grouped per channel yet, so its K stays FP16 in a residual
+buffer, one page per sequence and head, and is quantized when the page's 32nd token arrives.
+There is no window of recent tokens kept in FP16 beyond that.
+
+Bytes per token per head: `D/2` of K plus `2D · 2 / 32` of K's per-channel (s, m) spread over
+the page, `D/2` of V plus 4 of V's (s, m). That's 76 bytes at head_dim 64 against FP16's 256,
+a limit of 3.37×; 3.46× at 128.
+
+The kernel (`kivi_kernel`) is the tensor-core kernel with a different unpack.
+`((w >> 4j) & 0x000F000F) | 0x64006400` turns a word of 8 nibbles into the FP16 pair
+`(1024 + x_j, 1024 + x_{j+4})`, so dims pair up as (j, j+4) instead of (j, j+1); Q's A
+fragments are built with the same pairing. K is dequantized in FP16 with one `HSUB2` and one
+`HFMA2` per pair, using the page's per-channel (s, m), which each lane loads once per page for
+its D/4 dims. V's pairs are two tokens, so the raw nibble pairs are combined with `byte_perm`
+first and then get that token pair's (s, m). The partial last page is done once, after the
+loop, by the warp whose turn it would have been, reading K from the residual.
+
+The append runs in two passes. The first takes every token that ends a page and quantizes the
+page's K, reading the page's rows from this call's input or, for positions appended earlier,
+from the residual. The second quantizes V and copies K of tokens whose page is still partial
+into the residual. It has to run second because the next page reuses the residual slots the
+first pass reads. Both are bit-exact against PyTorch: `quant_dump` appends 500 tokens, then 17,
+then one at a time, so most pages are finished from the residual.
+
+Speed, GQA 4, B·L tokens all in full pages (the residual page is never read in the benchmark),
+from a second run of the sweep (`results/bench_kivi4_gqa*.txt`; FP16 and INT8 agree with the
+tables above within run-to-run noise):
+
+| head_dim | B | L | FP16 µs | INT8 × | KIVI4 µs | KIVI4 × | KIVI4 % of ceiling |
+|---|---|---|---|---|---|---|---|
+| 64 | 1 | 16K | 57.5 | 1.56 | 28.9 | 1.99 | 42% |
+| 64 | 1 | 128K | 353 | 1.79 | 127 | 2.78 | 76% |
+| 64 | 4 | 128K | 1323 | 1.81 | 440 | 3.00 | 87% |
+| 64 | 64 | 16K | 2593 | 1.84 | 836 | 3.10 | 92% |
+| 128 | 1 | 128K | 690 | 1.88 | 223 | 3.09 | 84% |
+| 128 | 16 | 64K | 5148 | 1.91 | 1604 | 3.21 | 93% |
+| 128 | 64 | 16K | 5164 | 1.90 | 1587 | 3.25 | 94% |
+
+At GQA 16 and B = 64, 16K it's 3.08× (head_dim 64) and 3.25× (128). Under ncu at head_dim 64
+that shape executes 167 M warp instructions (INT8 on tensor cores: 145 M), issues in 26% of
+cycles and holds DRAM at 90%, so the unpack fits. KIVI4 sits further below the read ceiling
+than INT8 at the same shape: the read is 3.4× smaller than FP16's, so the launch's fixed cost
+weighs more, and at B = 1 the gain drops off quickly (2.0× at 16K, 1.2× at 1K).
+
 ## Accuracy on real K/V
 
 Llama 3.2 1B in FP16 (16 layers, 8 KV heads, head_dim 64), book text. Five schemes:
 
 - **int8 / fp8**: what the kernel does, per token per head.
-- **int4**: asymmetric min/max per token per head.
-- **kivi4**: K asymmetric per channel over 32-token groups, V as int4. Real KIVI keeps the most
-  recent tokens in FP16 for every query; a single prefill pass can't model that, so this is
-  somewhat pessimistic for KIVI.
+- **int4**: asymmetric min/max per token per head, FP16 scale and min (accuracy only, no kernel).
+- **kivi4**: what the KIVI4 kernel does: K per channel over each full 32-token page, the
+  partial last page FP16, V as int4. Real KIVI also keeps a window of recent tokens in FP16;
+  neither the kernel nor this does.
 
 The per-token schemes quantize each token by itself, so applying them to a whole prefill gives
 exactly what decode would see.
@@ -178,9 +227,9 @@ INT8 2.4%, FP8 7.6%, KIVI-style INT4 13%, per-token INT4 32%.
 
 | context | FP16 | INT8 | FP8 | INT4 | KIVI4 |
 |---|---|---|---|---|---|
-| 4K | 15.025 | 15.064 | 15.222 | 18.424 | 15.319 |
-| 16K | 14.260 | 14.297 | 14.461 | 17.710 | 14.551 |
-| 32K | 14.015 | 14.056 | 14.227 | 17.494 | 14.307 |
+| 4K | 15.025 | 15.064 | 15.222 | 18.425 | 15.319 |
+| 16K | 14.260 | 14.297 | 14.461 | 17.722 | 14.549 |
+| 32K | 14.015 | 14.056 | 14.227 | 17.525 | 14.315 |
 
 INT8 costs +0.3%, FP8 +1.4%, KIVI-style INT4 +2%, per-token INT4 +23–25%. The costs barely move
 from 4K to 32K.
@@ -189,8 +238,8 @@ Quantizing only one of K and V shows where it comes from (4K / 32K):
 
 | | FP8 K only | FP8 V only | INT4 K only | INT4 V only | INT4 K per channel |
 |---|---|---|---|---|---|
-| 4K | 15.219 | 15.029 | 18.272 | 15.142 | 15.202 |
-| 32K | 14.223 | 14.019 | 17.333 | 14.122 | 14.201 |
+| 4K | 15.219 | 15.029 | 18.252 | 15.141 | 15.203 |
+| 32K | 14.223 | 14.019 | 17.329 | 14.120 | 14.201 |
 
 Nearly all of FP8's cost and of per-token INT4's cost is K. K's error goes through the softmax
 exponent and K has the outlier channels: a per-token scale has to cover the outlier, leaving
@@ -207,6 +256,7 @@ doesn't test.
 - **The attention kernel**: 1.7–1.9× at GQA 4, 8 and 16 with the tensor-core kernel once the read
   is big enough to be bandwidth-bound (roughly B·L ≥ 16K tokens); 1.0–1.5× at short single
   contexts. On CUDA cores GQA 16 gets little at head_dim 64 (1.16×) because it's issue-bound.
+  KIVI4 gets 2.2–3.3× once B·L reaches about 64K tokens, against a byte limit of 3.37–3.46×.
 - **A whole decode step**: attention is only part of the step. In
   [llama-cuda-inference](https://github.com/CarlottaSeal/llama-cuda-inference) (the same 1B
   model, FP16), decode attention at ~1900 cached tokens was ~5% of a step and ran at ~300 GB/s,
@@ -215,7 +265,8 @@ doesn't test.
   the cache becomes the larger read only past ~72K cached tokens across the batch. That's
   arithmetic, not a measurement.
 - **Accuracy**: INT8 per token is close to free (+0.3% perplexity). FP8 per token costs ~5× more
-  than INT8 for the same bytes. Going to 4 bits needs K grouped per channel.
+  than INT8 for the same bytes. Going to 4 bits needs K grouped per channel: KIVI4 costs +2%
+  perplexity for 2.2–3.3× on the kernel, against INT8's +0.3% for 1.7–1.9×.
 
 ## Limitations
 
@@ -223,7 +274,8 @@ doesn't test.
 - Scales are FP32; FP16 scales would raise the byte limit from 1.88× to 1.94× at head_dim 64.
 - The tensor-core kernel at FP16 head_dim 128 uses 255 registers and spills a little to stack.
 - B = 1 below 32K doesn't reach 80% of the read ceiling.
-- No INT4 kernel; INT4 results are accuracy only.
+- KIVI4 has only the tensor-core kernel, no recent-token FP16 window, and the benchmark never
+  reads its residual page (every L is a multiple of 32). Per-token INT4 is accuracy only.
 - Under ncu, use `--clock-control none`; with locked clocks one INT8 run timed at 2–3 ms
   against 1.4 ms unlocked.
 
@@ -231,10 +283,10 @@ doesn't test.
 
 ```
 include/attn.cuh          cache layout, formats, API
-src/attn.cu               CUDA-core and tensor-core decode kernels, merge, append
+src/attn.cu               CUDA-core, tensor-core and KIVI4 decode kernels, merge, appends
 bench/read_bw.cu          sequential-read ceiling
 bench/bench_attn.cu       format × B × L × GQA sweep
-tests/test_attn.cu        kernel vs CPU reference on the dequantized cache
+tests/test_attn.cu        kernel vs CPU reference on the dequantized cache, append in 5 calls
 tests/quant_dump.cu       append output for the bit-exact check
 scripts/check_quant.py    PyTorch reference for the append
 scripts/kvq.py            fake-quant schemes, attention hook
