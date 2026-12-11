@@ -7,7 +7,8 @@ batch, context length and GQA ratio, and accuracy measured on real K/V from Llam
 
 Scope: one attention layer. Speed numbers are for that kernel alone, not a whole model.
 Accuracy is fake-quant in PyTorch (K/V are quantized and dequantized inside HF's attention),
-not the CUDA kernel running a model.
+not the CUDA kernel running a model. The kernels were then put into a full engine; whole-model
+speed and perplexity are in [End to end](#end-to-end).
 
 Hardware: RTX 5070 Ti (sm_120, 70 SMs, 48 MB L2, 16 GB), CUDA 13.2, Windows.
 
@@ -262,15 +263,45 @@ doesn't test.
   model, FP16), decode attention at ~1900 cached tokens was ~5% of a step and ran at ~300 GB/s,
   so quantizing the cache there wasn't worth it. By bytes, every decode step reads the FP16
   weights (2.36 GB) once, and each cached token adds 32 KB of K/V (16 layers × 8 heads × 64 × 2 × FP16);
-  the cache becomes the larger read only past ~72K cached tokens across the batch. That's
-  arithmetic, not a measurement.
+  the cache becomes the larger read only past ~72K cached tokens across the batch. Measured in
+  the engine (below): 1.08–1.22× at one row up to 32K, 1.36–1.89× at 8 rows × 16K–32K.
 - **Accuracy**: INT8 per token is close to free (+0.3% perplexity). FP8 per token costs ~5× more
   than INT8 for the same bytes. Going to 4 bits needs K grouped per channel: KIVI4 costs +2%
-  perplexity for 2.2–3.3× on the kernel, against INT8's +0.3% for 1.7–1.9×.
+  perplexity for 2.2–3.3× on the kernel, against INT8's +0.3% for 1.7–1.9×. With the real
+  kernels in the engine the costs are lower (below).
+
+## End to end
+
+`include/attn.cuh` and `src/attn.cu` are copied unchanged into
+[llama-cuda-inference](https://github.com/CarlottaSeal/llama-cuda-inference#quantized-kv-cache)
+as its paged KV cache in batch mode: decode appends each new token with `append_kv` and attends
+with `decode_attn` (tensor cores), inside the engine's CUDA Graph step. Prefill stays FP16. Two
+changes here made that possible: the KIVI4 residual page is looked up through `res_slot`, since
+continuous batching moves sequences between rows, and `decode_attn_reserve` allocates the split
+workspace before graph capture.
+
+Decode tok/s, Llama 3.2 1B, 128 tokens after a prompt of book text:
+
+| context × rows | FP16 | INT8 | KIVI4 |
+|---|---|---|---|
+| 32K × 1 | 209–210 | 240–241 (1.15×) | 255–256 (1.22×) |
+| 16K × 8 | 846 | 1146–1148 (1.36×) | 1338–1342 (1.58×) |
+| 32K × 8 | 547–548 | 826–827 (1.51×) | 1034 (1.89×) |
+
+At 8 × 32K a step reads the weights plus the cache, 10.5 / 6.7 / 4.9 GB in 14.6 / 9.7 / 7.7 ms,
+so step time follows bytes; the attention kernel's 1.7–1.9× and 2.2–3.3× become 1.51× and 1.89× because
+the 2.47 GB of weights is read either way.
+
+Perplexity with the engine's teacher-forced scoring, 8 × 512 tokens after 4K, 16K and 32K of
+context, against the engine's FP16 (which agrees with HF within 0.02%): INT8 +0.04–0.14%, FP8
++0.34–0.57%, KIVI4 +0.74–0.96%. The same tokens through `scripts/score_windows.py` (fake-quant)
+give KIVI4 +1.3–2.1%. The engine is better for two reasons: its partial last page is still FP16,
+so every step sees its most recent 1–32 tokens unquantized, and its prefill runs in FP16, while
+the fake-quant pass computes the context's K/V from layers that already used quantized K/V.
 
 ## Limitations
 
-- Single layer; no end-to-end speedup claims. Accuracy is fake-quant in PyTorch.
+- Speed numbers above the End to end section are for one layer. Accuracy outside it is fake-quant in PyTorch.
 - Scales are FP32; FP16 scales would raise the byte limit from 1.88× to 1.94× at head_dim 64.
 - The tensor-core kernel at FP16 head_dim 128 uses 255 registers and spills a little to stack.
 - B = 1 below 32K doesn't reach 80% of the read ceiling.
@@ -292,5 +323,6 @@ scripts/check_quant.py    PyTorch reference for the append
 scripts/kvq.py            fake-quant schemes, attention hook
 scripts/kv_stats.py       K/V statistics and attention error on real K/V
 scripts/ppl.py            fake-quant perplexity
+scripts/score_windows.py  fake-quant perplexity of the last n tokens per line, vs the engine
 results/                  the numbers quoted here
 ```
